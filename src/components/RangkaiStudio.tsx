@@ -67,9 +67,6 @@ export function RangkaiStudio() {
   // Style & AI Auto-Placement
   const [style, setStyle] = useState<TextStyleState>(DEFAULT_STYLE);
   const [aiPlacement, setAiPlacement] = useState<PlacementResult | null>(null);
-  const [placementStatus, setPlacementStatus] = useState<
-    "idle" | "loading" | "ready" | "fallback"
-  >("idle");
 
   // Export states
   const [isExporting, setIsExporting] = useState(false);
@@ -259,7 +256,6 @@ export function RangkaiStudio() {
   const runBackgroundAnalysis = useCallback(
     async (objectUrl: string, trimStart: number, clipDuration: number) => {
       const version = ++analysisVersionRef.current;
-      setPlacementStatus("loading");
 
       try {
         const extracted = await extractVideoFrames(
@@ -270,10 +266,7 @@ export function RangkaiStudio() {
         if (analysisVersionRef.current !== version) return;
         setFrames(extracted);
 
-        if (extracted.length === 0) {
-          setPlacementStatus("fallback");
-          return;
-        }
+        if (extracted.length === 0) return;
 
         const res = await fetch("/api/ai/placement", {
           method: "POST",
@@ -284,11 +277,7 @@ export function RangkaiStudio() {
           }),
         });
         if (analysisVersionRef.current !== version) return;
-
-        if (!res.ok) {
-          setPlacementStatus("fallback");
-          return;
-        }
+        if (!res.ok) return;
 
         const data = (await res.json()) as {
           placement?: PlacementResult;
@@ -298,14 +287,9 @@ export function RangkaiStudio() {
         if (data.placement) {
           setAiPlacement(data.placement);
           applyPlacement(data.placement);
-          setPlacementStatus(data.fallback ? "fallback" : "ready");
-        } else {
-          setPlacementStatus("fallback");
         }
       } catch {
-        if (analysisVersionRef.current === version) {
-          setPlacementStatus("fallback");
-        }
+        // Keep default safe-zone placement silently
       }
     },
     [applyPlacement]
@@ -343,13 +327,15 @@ export function RangkaiStudio() {
       };
 
       setVideo(nextVideo);
+      hasVideoRef.current = true;
       setAiQuotes([]);
       setQuoteError(null);
       setExportError(null);
       setAiPlacement(null);
 
-      // Kick off Vision Auto-Placement in background immediately
+      // Kick off Vision Auto-Placement in background and move directly to Step 2
       void runBackgroundAnalysis(nextUrl, 0, clipDuration);
+      pushNavState(2, false);
     } catch (err) {
       URL.revokeObjectURL(nextUrl);
       setVideoError(
@@ -515,7 +501,6 @@ export function RangkaiStudio() {
     setQuoteError(null);
     setStyle(DEFAULT_STYLE);
     setAiPlacement(null);
-    setPlacementStatus("idle");
     setExportResult(null);
     setExportError(null);
     setProgress(null);
@@ -534,15 +519,9 @@ export function RangkaiStudio() {
       <main className="mx-auto w-full max-w-md px-4 pt-4">
         {step === 1 && (
           <VideoUploadStep
-            video={video}
-            quote={quote}
-            style={style}
             isLoadingVideo={isLoadingVideo}
             videoError={videoError}
-            placementStatus={placementStatus}
             onSelectFile={handleSelectFile}
-            onChangeTrimStart={handleChangeTrimStart}
-            onNext={() => pushNavState(2, false)}
           />
         )}
 
@@ -563,6 +542,7 @@ export function RangkaiStudio() {
             isAdjustOpen={isAdjustOpen}
             onOpenAdjust={() => pushNavState(2, true)}
             onCloseAdjust={() => goBackNav(2, false)}
+            onChangeTrimStart={handleChangeTrimStart}
             onSelectPreset={handleSelectPreset}
             onChangeQuote={handleChangeQuote}
             onChangeQuoteContext={setQuoteContext}

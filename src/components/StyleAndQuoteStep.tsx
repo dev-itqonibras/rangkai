@@ -15,6 +15,8 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Slider } from "@/components/ui/slider";
 import type { AiModelOption } from "@/lib/ai-models";
 import {
   BACKDROP_OPTIONS,
@@ -23,14 +25,15 @@ import {
   PRESETS,
   TEXT_COLOR_SWATCHES,
 } from "@/lib/presets";
-import type {
-  FilterId,
-  FontId,
-  PresetConfig,
-  TextAlignOption,
-  TextBackdropStyle,
-  TextStyleState,
-  VideoSourceInfo,
+import {
+  MAX_VIDEO_DURATION_SEC,
+  type FilterId,
+  type FontId,
+  type PresetConfig,
+  type TextAlignOption,
+  type TextBackdropStyle,
+  type TextStyleState,
+  type VideoSourceInfo,
 } from "@/lib/types";
 import { VideoPreview } from "./VideoPreview";
 
@@ -50,6 +53,7 @@ interface StyleAndQuoteStepProps {
   isAdjustOpen: boolean;
   onOpenAdjust: () => void;
   onCloseAdjust: () => void;
+  onChangeTrimStart: (startSec: number) => void;
   onSelectPreset: (preset: PresetConfig) => void;
   onChangeQuote: (quote: string) => void;
   onChangeQuoteContext: (ctx: string) => void;
@@ -59,6 +63,13 @@ interface StyleAndQuoteStepProps {
   onResetAutoPlacement: () => void;
   onBack: () => void;
   onNext: () => void;
+}
+
+function formatDuration(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins}:${rem.toString().padStart(2, "0")}`;
 }
 
 export function StyleAndQuoteStep({
@@ -77,6 +88,7 @@ export function StyleAndQuoteStep({
   isAdjustOpen,
   onOpenAdjust,
   onCloseAdjust,
+  onChangeTrimStart,
   onSelectPreset,
   onChangeQuote,
   onChangeQuoteContext,
@@ -88,6 +100,10 @@ export function StyleAndQuoteStep({
   onNext,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
+  const isLongVideo = video.duration > MAX_VIDEO_DURATION_SEC;
+  const maxTrimStart = isLongVideo
+    ? Math.max(0, Math.floor(video.duration - MAX_VIDEO_DURATION_SEC))
+    : 0;
 
   return (
     <section className="flex flex-col gap-5 pb-6">
@@ -101,6 +117,39 @@ export function StyleAndQuoteStep({
         onChangePosition={(x, y) => onUpdateStyle({ x, y })}
         onOpenAdjust={onOpenAdjust}
       />
+
+      {isLongVideo && !isAdjustOpen && (
+        <Alert variant="warning" className="space-y-3">
+          <div>
+            <AlertTitle>
+              Durasi video {formatDuration(video.duration)} (maksimal 90 detik)
+            </AlertTitle>
+            <AlertDescription>
+              Geser pengatur di bawah untuk memilih titik mulai potongan 90
+              detik.
+            </AlertDescription>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center justify-between text-xs font-medium text-foreground">
+              <span>Mulai: {formatDuration(video.trimStart)}</span>
+              <span>
+                Selesai: {formatDuration(video.trimStart + video.clipDuration)}
+              </span>
+            </div>
+            <Slider
+              aria-label="Titik mulai potongan video"
+              min={0}
+              max={maxTrimStart}
+              step={1}
+              value={[Math.round(video.trimStart)]}
+              onValueChange={([val]) => {
+                if (typeof val === "number") onChangeTrimStart(val);
+              }}
+            />
+          </div>
+        </Alert>
+      )}
 
       {isAdjustOpen ? (
         /* === Secondary Manual Adjustment Panel ("Sesuaikan") === */
