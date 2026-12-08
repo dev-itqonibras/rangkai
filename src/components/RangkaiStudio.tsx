@@ -42,6 +42,7 @@ const DEFAULT_STYLE: TextStyleState = {
 
 export function RangkaiStudio() {
   const [step, setStep] = useState<EditorStep>(1);
+  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
 
   // Video & extracted vision frames
   const [video, setVideo] = useState<VideoSourceInfo | null>(null);
@@ -77,6 +78,116 @@ export function RangkaiStudio() {
   const [exportError, setExportError] = useState<string | null>(null);
 
   const analysisVersionRef = useRef(0);
+  const hasVideoRef = useRef(false);
+  const isExportingRef = useRef(false);
+  const historyDepthRef = useRef(0);
+
+  useEffect(() => {
+    hasVideoRef.current = video !== null;
+  }, [video]);
+
+  useEffect(() => {
+    isExportingRef.current = isExporting;
+  }, [isExporting]);
+
+  // Sync Android hardware/gesture Back button with stepper & "Sesuaikan" panel
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    window.history.replaceState(
+      { rangkaiStep: 1 as EditorStep, adjustOpen: false, depth: 0 },
+      ""
+    );
+    historyDepthRef.current = 0;
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (isExportingRef.current) {
+        window.history.pushState(
+          {
+            rangkaiStep: 3 as EditorStep,
+            adjustOpen: false,
+            depth: historyDepthRef.current + 1,
+          },
+          ""
+        );
+        historyDepthRef.current += 1;
+        return;
+      }
+
+      const state = event.state as
+        | { rangkaiStep?: EditorStep; adjustOpen?: boolean; depth?: number }
+        | null;
+
+      const targetStep: EditorStep =
+        state?.rangkaiStep === 2 || state?.rangkaiStep === 3
+          ? hasVideoRef.current
+            ? state.rangkaiStep
+            : 1
+          : 1;
+      const targetAdjust = targetStep === 2 && Boolean(state?.adjustOpen);
+
+      historyDepthRef.current =
+        typeof state?.depth === "number"
+          ? state.depth
+          : Math.max(0, historyDepthRef.current - 1);
+
+      setStep(targetStep);
+      setIsAdjustOpen(targetAdjust);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const pushNavState = useCallback((nextStep: EditorStep, nextAdjust: boolean) => {
+    setStep(nextStep);
+    setIsAdjustOpen(nextAdjust);
+    if (typeof window !== "undefined") {
+      historyDepthRef.current += 1;
+      window.history.pushState(
+        {
+          rangkaiStep: nextStep,
+          adjustOpen: nextAdjust,
+          depth: historyDepthRef.current,
+        },
+        ""
+      );
+    }
+  }, []);
+
+  const goBackNav = useCallback(
+    (fallbackStep: EditorStep, fallbackAdjust = false) => {
+      if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+        window.history.back();
+        return;
+      }
+      setStep(fallbackStep);
+      setIsAdjustOpen(fallbackAdjust);
+    },
+    []
+  );
+
+  const handleHeaderSelectStep = useCallback(
+    (nextStep: EditorStep) => {
+      if (isExporting) return;
+      if (nextStep === step) {
+        if (isAdjustOpen) goBackNav(step, false);
+        return;
+      }
+      if (nextStep < step) {
+        const stepsBack = step - nextStep + (isAdjustOpen ? 1 : 0);
+        if (typeof window !== "undefined" && historyDepthRef.current >= stepsBack) {
+          window.history.go(-stepsBack);
+          return;
+        }
+        setStep(nextStep);
+        setIsAdjustOpen(false);
+        return;
+      }
+      pushNavState(nextStep, false);
+    },
+    [goBackNav, isAdjustOpen, isExporting, pushNavState, step]
+  );
 
   // Sync ref with state
   useEffect(() => {
@@ -430,7 +541,12 @@ export function RangkaiStudio() {
     setExportResult(null);
     setExportError(null);
     setProgress(null);
+    setIsAdjustOpen(false);
     setStep(1);
+    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+      window.history.go(-historyDepthRef.current);
+      historyDepthRef.current = 0;
+    }
   };
 
   return (
@@ -438,9 +554,7 @@ export function RangkaiStudio() {
       <StepHeader
         currentStep={step}
         hasVideo={video !== null}
-        onSelectStep={(nextStep) => {
-          if (!isExporting) setStep(nextStep);
-        }}
+        onSelectStep={handleHeaderSelectStep}
       />
 
       <main className="mx-auto w-full max-w-md px-4 pt-4">
@@ -454,7 +568,7 @@ export function RangkaiStudio() {
             placementStatus={placementStatus}
             onSelectFile={handleSelectFile}
             onChangeTrimStart={handleChangeTrimStart}
-            onNext={() => setStep(2)}
+            onNext={() => pushNavState(2, false)}
           />
         )}
 
@@ -472,6 +586,9 @@ export function RangkaiStudio() {
             isLoadingModels={isLoadingModels}
             style={style}
             hasAiPlacement={aiPlacement !== null}
+            isAdjustOpen={isAdjustOpen}
+            onOpenAdjust={() => pushNavState(2, true)}
+            onCloseAdjust={() => goBackNav(2, false)}
             onSelectPreset={handleSelectPreset}
             onChangeQuote={handleChangeQuote}
             onChangeQuoteContext={setQuoteContext}
@@ -481,8 +598,8 @@ export function RangkaiStudio() {
             onResetAutoPlacement={() => {
               if (aiPlacement) applyPlacement(aiPlacement);
             }}
-            onBack={() => setStep(1)}
-            onNext={() => setStep(3)}
+            onBack={() => goBackNav(1, false)}
+            onNext={() => pushNavState(3, false)}
           />
         )}
 
@@ -496,7 +613,7 @@ export function RangkaiStudio() {
             exportResult={exportResult}
             exportError={exportError}
             onStartExport={handleStartExport}
-            onBack={() => setStep(2)}
+            onBack={() => goBackNav(2, false)}
             onStartOver={handleStartOver}
           />
         )}

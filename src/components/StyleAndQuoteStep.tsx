@@ -47,6 +47,9 @@ interface StyleAndQuoteStepProps {
   isLoadingModels: boolean;
   style: TextStyleState;
   hasAiPlacement: boolean;
+  isAdjustOpen: boolean;
+  onOpenAdjust: () => void;
+  onCloseAdjust: () => void;
   onSelectPreset: (preset: PresetConfig) => void;
   onChangeQuote: (quote: string) => void;
   onChangeQuoteContext: (ctx: string) => void;
@@ -71,6 +74,9 @@ export function StyleAndQuoteStep({
   isLoadingModels,
   style,
   hasAiPlacement,
+  isAdjustOpen,
+  onOpenAdjust,
+  onCloseAdjust,
   onSelectPreset,
   onChangeQuote,
   onChangeQuoteContext,
@@ -82,7 +88,6 @@ export function StyleAndQuoteStep({
   onNext,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
-  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
 
   return (
     <section className="flex flex-col gap-5 pb-6">
@@ -94,7 +99,7 @@ export function StyleAndQuoteStep({
         compact
         interactiveDrag={isAdjustOpen}
         onChangePosition={(x, y) => onUpdateStyle({ x, y })}
-        onOpenAdjust={() => setIsAdjustOpen(true)}
+        onOpenAdjust={onOpenAdjust}
       />
 
       {isAdjustOpen ? (
@@ -313,7 +318,7 @@ export function StyleAndQuoteStep({
 
           <button
             type="button"
-            onClick={() => setIsAdjustOpen(false)}
+            onClick={onCloseAdjust}
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#E6A96B] text-base font-bold text-[#14100C] active:scale-[0.98]"
           >
             <Check className="h-5 w-5" />
