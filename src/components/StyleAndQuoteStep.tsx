@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ALargeSmall,
   AlignCenter,
@@ -141,11 +141,27 @@ export function StyleAndQuoteStep({
   onResetAutoPlacement,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
+  const [renderedTool, setRenderedTool] = useState<EditorToolId | null>(activeTool);
   const [isTrimming, setIsTrimming] = useState(false);
   const [trimPreviewTime, setTrimPreviewTime] = useState<number | null>(null);
   const [trimRevision, setTrimRevision] = useState(0);
   const totalDuration = Math.max(1, video.duration);
   const trimEnd = Math.min(totalDuration, video.trimStart + video.clipDuration);
+
+  // Keep last opened tool content mounted during slide-down exit animation
+  useEffect(() => {
+    if (activeTool !== null) {
+      setRenderedTool(activeTool);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRenderedTool(null);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [activeTool]);
+
+  const panelTool = activeTool ?? renderedTool;
+  const isPanelOpen = activeTool !== null;
 
   const tools: ToolItem[] =
     editorMode === "simple"
@@ -203,30 +219,95 @@ export function StyleAndQuoteStep({
         />
       </div>
 
-      {/* Bottom Fixed-Height Dock: Detail Panel covers Icon Menu when open */}
-      <div className="h-[212px] shrink-0 border-t border-border bg-card">
-        {activeTool ? (
-          <div className="flex h-full flex-col bg-card">
-            {/* Compact Panel Header */}
-            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-4">
-              <span className="text-xs font-semibold text-foreground">
-                {TOOL_TITLES[activeTool]}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Tutup panel"
-                onClick={() => onSelectTool(null)}
-                className="-mr-2 h-7 w-7 text-muted-foreground hover:text-foreground"
-              >
-                <X aria-hidden="true" />
-              </Button>
+      {/* Bottom Dock: Expands by the exact 88px freed when header collapses so video preview size stays identical */}
+      <div
+        className={cn(
+          "relative shrink-0 overflow-hidden border-t border-border bg-background transition-[height] duration-200 ease-out",
+          isPanelOpen ? "h-[300px]" : "h-[212px]"
+        )}
+      >
+        {/* Base Layer: Empty Hint + Scrollable Bottom Icon Menu */}
+        <div
+          aria-hidden={isPanelOpen}
+          className="flex h-full flex-col justify-between bg-background"
+        >
+          <div className="flex flex-1 items-center justify-center px-4 text-center">
+            <p className="text-xs text-muted-foreground">
+              Pilih menu di bawah untuk mulai mengedit video.
+            </p>
+          </div>
+
+          <nav
+            aria-label="Menu edit video"
+            className="flex shrink-0 items-center border-t border-border bg-background px-2 py-2"
+          >
+            <div className="no-scrollbar flex flex-1 items-center gap-1 overflow-x-auto">
+              {tools.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  tabIndex={isPanelOpen ? -1 : 0}
+                  onClick={() => handleToolClick(id)}
+                  className="flex min-h-12 min-w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground active:bg-secondary"
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
 
-            {/* Active Panel Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-              {activeTool === "preset" && (
+            <div className="ml-1.5 shrink-0 border-l border-border pl-1.5">
+              <button
+                type="button"
+                tabIndex={isPanelOpen ? -1 : 0}
+                aria-pressed={editorMode === "advanced"}
+                onClick={onToggleEditorMode}
+                className={cn(
+                  "flex min-h-12 min-w-[64px] flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  editorMode === "advanced"
+                    ? "bg-accent text-primary"
+                    : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                )}
+              >
+                <SlidersHorizontal className="size-4" aria-hidden="true" />
+                <span>{editorMode === "simple" ? "Advanced" : "Simple"}</span>
+              </button>
+            </div>
+          </nav>
+        </div>
+
+        {/* Slide-Up Detail Menu Overlay (slides up from bottom to cover icon menu, slides down on close) */}
+        <div
+          aria-hidden={!isPanelOpen}
+          className={cn(
+            "absolute inset-0 z-10 flex flex-col bg-card transition-transform duration-200 ease-out will-change-transform",
+            isPanelOpen
+              ? "translate-y-0 pointer-events-auto"
+              : "translate-y-full pointer-events-none"
+          )}
+        >
+          {panelTool && (
+            <>
+              {/* Compact Panel Header */}
+              <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-4">
+                <span className="text-xs font-semibold text-foreground">
+                  {TOOL_TITLES[panelTool]}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Tutup panel"
+                  onClick={() => onSelectTool(null)}
+                  className="-mr-2 h-7 w-7 text-muted-foreground hover:text-foreground"
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
+
+              {/* Active Panel Body */}
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              {panelTool === "preset" && (
                 <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
                   {PRESETS.map((preset) => {
                     const isActive = style.presetId === preset.id;
@@ -261,7 +342,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "teks" && (
+              {panelTool === "teks" && (
                 <div className="space-y-2.5">
                   <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-background p-1">
                     <Button
@@ -389,7 +470,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "filter" && (
+              {panelTool === "filter" && (
                 <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
                   {FILTER_LIST.map((flt) => {
                     const active = style.filterId === flt.id;
@@ -419,7 +500,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "huruf" && (
+              {panelTool === "huruf" && (
                 <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
                   {FONT_LIST.map((font) => {
                     const active = style.fontId === font.id;
@@ -451,7 +532,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "warna" && (
+              {panelTool === "warna" && (
                 <div className="grid grid-cols-4 gap-2">
                   {TEXT_COLOR_SWATCHES.map((swatch) => {
                     const active =
@@ -481,7 +562,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "latar" && (
+              {panelTool === "latar" && (
                 <div className="grid grid-cols-3 gap-2">
                   {BACKDROP_OPTIONS.map((opt) => {
                     const active = style.backdrop === opt.id;
@@ -505,7 +586,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "posisi" && (
+              {panelTool === "posisi" && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs text-muted-foreground">
@@ -578,7 +659,7 @@ export function StyleAndQuoteStep({
                 </div>
               )}
 
-              {activeTool === "potong" && (
+              {panelTool === "potong" && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="tabular-nums text-muted-foreground">
@@ -623,54 +704,10 @@ export function StyleAndQuoteStep({
                   </div>
                 </div>
               )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex h-full flex-col justify-between bg-background">
-            <div className="flex flex-1 items-center justify-center px-4 text-center">
-              <p className="text-xs text-muted-foreground">
-                Pilih menu di bawah untuk mulai mengedit video.
-              </p>
-            </div>
-
-            {/* CapCut-style Scrollable Bottom Icon Menu + Mode Switcher */}
-            <nav
-              aria-label="Menu edit video"
-              className="flex shrink-0 items-center border-t border-border bg-background px-2 py-2"
-            >
-              <div className="no-scrollbar flex flex-1 items-center gap-1 overflow-x-auto">
-                {tools.map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => handleToolClick(id)}
-                    className="flex min-h-12 min-w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground active:bg-secondary"
-                  >
-                    <Icon className="size-4" aria-hidden="true" />
-                    <span>{label}</span>
-                  </button>
-                ))}
               </div>
-
-              <div className="ml-1.5 shrink-0 border-l border-border pl-1.5">
-                <button
-                  type="button"
-                  aria-pressed={editorMode === "advanced"}
-                  onClick={onToggleEditorMode}
-                  className={cn(
-                    "flex min-h-12 min-w-[64px] flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
-                    editorMode === "advanced"
-                      ? "bg-accent text-primary"
-                      : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-                  )}
-                >
-                  <SlidersHorizontal className="size-4" aria-hidden="true" />
-                  <span>{editorMode === "simple" ? "Advanced" : "Simple"}</span>
-                </button>
-              </div>
-            </nav>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );

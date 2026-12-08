@@ -696,6 +696,7 @@ export function RangkaiStudio() {
     >
       <StepHeader
         step={step}
+        collapsed={step === 2 && activeTool !== null}
         disableBack={isExporting}
         onBack={handleHeaderBack}
         onExport={() => pushNavState(3)}

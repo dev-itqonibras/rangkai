@@ -2,11 +2,13 @@
 
 import { ArrowLeft, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export type EditorStep = 1 | 2 | 3;
 
 interface StepHeaderProps {
   step: EditorStep;
+  collapsed?: boolean;
   disableBack?: boolean;
   onBack?: () => void;
   onExport?: () => void;
@@ -14,6 +16,7 @@ interface StepHeaderProps {
 
 export function StepHeader({
   step,
+  collapsed = false,
   disableBack = false,
   onBack,
   onExport,
@@ -21,7 +24,17 @@ export function StepHeader({
   const showToolbar = step === 2 || step === 3;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background">
+    <header
+      aria-hidden={collapsed}
+      className={cn(
+        "sticky top-0 z-30 shrink-0 overflow-hidden bg-background transition-[height,opacity,border-color] duration-200 ease-out",
+        collapsed
+          ? "h-0 border-b-0 opacity-0 pointer-events-none"
+          : showToolbar
+            ? "h-[88px] border-b border-border opacity-100"
+            : "h-11 border-b border-border opacity-100"
+      )}
+    >
       <div className="mx-auto flex w-full max-w-md flex-col px-4">
         <div className="flex h-11 items-center">
           <h1 className="font-serif text-lg font-semibold leading-none tracking-[-0.02em] text-foreground">
@@ -30,12 +43,13 @@ export function StepHeader({
         </div>
 
         {showToolbar && (
-          <div className="flex items-center justify-between gap-3 pb-2">
+          <div className="flex h-11 items-center justify-between gap-3">
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Kembali"
+              tabIndex={collapsed ? -1 : 0}
               disabled={disableBack}
               onClick={onBack}
               className="-ml-2 text-muted-foreground hover:text-foreground active:bg-accent"
@@ -47,6 +61,7 @@ export function StepHeader({
               <Button
                 type="button"
                 size="sm"
+                tabIndex={collapsed ? -1 : 0}
                 onClick={onExport}
                 className="active:opacity-90"
               >
