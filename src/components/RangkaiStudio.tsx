@@ -18,7 +18,9 @@ import {
 } from "@/lib/ai-models";
 import { DEFAULT_PRESET } from "@/lib/presets";
 import {
+  ASPECT_RATIO_ORDER,
   MAX_VIDEO_DURATION_SEC,
+  type AspectRatioId,
   type ExportResult,
   type PlacementPresetKey,
   type PlacementResult,
@@ -46,6 +48,7 @@ const INITIAL_PRESET = DEFAULT_PRESET;
 
 const DEFAULT_STYLE: TextStyleState = {
   presetId: INITIAL_PRESET.id,
+  aspectRatio: "9:16",
   filterId: INITIAL_PRESET.filterId,
   fontId: INITIAL_PRESET.fontId,
   textColor: INITIAL_PRESET.textColor,
@@ -98,6 +101,7 @@ export function RangkaiStudio() {
   const isExportingRef = useRef(false);
   const stepRef = useRef<EditorStep>(1);
   const activeToolRef = useRef<EditorToolId | null>(null);
+  const hasManualPositionRef = useRef(false);
   const skipLeaveConfirmRef = useRef(false);
   const historyDepthRef = useRef(0);
 
@@ -370,6 +374,7 @@ export function RangkaiStudio() {
 
   const handleSelectAiPosition = useCallback(
     (key: PlacementPresetKey) => {
+      hasManualPositionRef.current = false;
       if (aiPlacement) {
         applyPlacement(aiPlacement, key);
       } else {
@@ -398,14 +403,21 @@ export function RangkaiStudio() {
   );
 
   const runBackgroundAnalysis = useCallback(
-    async (objectUrl: string, trimStart: number, clipDuration: number) => {
+    async (
+      objectUrl: string,
+      trimStart: number,
+      clipDuration: number,
+      aspectRatio: AspectRatioId = "9:16",
+      applyResult = true
+    ) => {
       const version = ++analysisVersionRef.current;
 
       try {
         const extracted = await extractVideoFrames(
           objectUrl,
           trimStart,
-          clipDuration
+          clipDuration,
+          aspectRatio
         );
         if (analysisVersionRef.current !== version) return;
         setFrames(extracted);
@@ -430,7 +442,9 @@ export function RangkaiStudio() {
 
         if (data.placement) {
           setAiPlacement(data.placement);
-          applyPlacement(data.placement);
+          if (applyResult && !hasManualPositionRef.current) {
+            applyPlacement(data.placement);
+          }
         }
       } catch {
         // Keep default safe-zone placement silently
@@ -493,6 +507,7 @@ export function RangkaiStudio() {
 
       setVideo(nextVideo);
       hasVideoRef.current = true;
+      hasManualPositionRef.current = false;
       setAiQuotes([]);
       setQuoteError(null);
       setExportError(null);
@@ -500,7 +515,7 @@ export function RangkaiStudio() {
       setTrimThumbnails([]);
 
       // Kick off Vision Auto-Placement & filmstrip thumbnails in background
-      void runBackgroundAnalysis(nextUrl, 0, clipDuration);
+      void runBackgroundAnalysis(nextUrl, 0, clipDuration, style.aspectRatio, true);
       const currentVersion = analysisVersionRef.current;
       void extractTimelineThumbnails(nextUrl, meta.duration, 8)
         .then((thumbs) => {
@@ -564,10 +579,39 @@ export function RangkaiStudio() {
   };
 
   const handleUpdateStyle = (partial: Partial<TextStyleState>) => {
+    if (
+      partial.x !== undefined ||
+      partial.y !== undefined ||
+      partial.align !== undefined
+    ) {
+      hasManualPositionRef.current = true;
+    }
     setStyle((prev) => ({ ...prev, ...partial }));
     if (exportResult) {
       URL.revokeObjectURL(exportResult.url);
       setExportResult(null);
+    }
+  };
+
+  const handleCycleAspectRatio = () => {
+    const idx = ASPECT_RATIO_ORDER.indexOf(style.aspectRatio);
+    const nextRatio =
+      ASPECT_RATIO_ORDER[(idx + 1) % ASPECT_RATIO_ORDER.length] ?? "9:16";
+
+    setStyle((prev) => ({ ...prev, aspectRatio: nextRatio }));
+    if (exportResult) {
+      URL.revokeObjectURL(exportResult.url);
+      setExportResult(null);
+    }
+
+    if (video) {
+      void runBackgroundAnalysis(
+        video.objectUrl,
+        video.trimStart,
+        video.clipDuration,
+        nextRatio,
+        !hasManualPositionRef.current
+      );
     }
   };
 
@@ -590,7 +634,8 @@ export function RangkaiStudio() {
         currentFrames = await extractVideoFrames(
           video.objectUrl,
           video.trimStart,
-          video.clipDuration
+          video.clipDuration,
+          style.aspectRatio
         );
         setFrames(currentFrames);
       }
@@ -786,6 +831,7 @@ export function RangkaiStudio() {
             onGenerateQuotes={handleGenerateQuotes}
             onUpdateStyle={handleUpdateStyle}
             onSelectAiPosition={handleSelectAiPosition}
+            onCycleAspectRatio={handleCycleAspectRatio}
           />
         )}
 

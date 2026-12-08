@@ -9,10 +9,9 @@ import {
 } from "mediabunny";
 import { FILTER_OPTIONS, FONT_OPTIONS } from "@/lib/presets";
 import {
+  ASPECT_RATIOS,
   EXPORT_FPS,
-  EXPORT_HEIGHT,
   EXPORT_VIDEO_BITRATE,
-  EXPORT_WIDTH,
   type ExportResult,
   type RenderProgress,
   type TextStyleState,
@@ -58,6 +57,7 @@ async function exportWithMediabunny(
 ): Promise<ExportResult> {
   const { video, quote, style, onProgress } = params;
   const filterOption = FILTER_OPTIONS[style.filterId] ?? FILTER_OPTIONS.original;
+  const { width: exportW, height: exportH } = ASPECT_RATIOS[style.aspectRatio];
 
   onProgress({
     phase: "preparing",
@@ -66,8 +66,8 @@ async function exportWithMediabunny(
   });
 
   const canvas = document.createElement("canvas");
-  canvas.width = EXPORT_WIDTH;
-  canvas.height = EXPORT_HEIGHT;
+  canvas.width = exportW;
+  canvas.height = exportH;
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) {
     throw new Error("Canvas 2D tidak tersedia.");
@@ -97,45 +97,45 @@ async function exportWithMediabunny(
         end: trimEnd > video.trimStart ? trimEnd : undefined,
       },
       video: {
-        width: EXPORT_WIDTH,
-        height: EXPORT_HEIGHT,
+        width: exportW,
+        height: exportH,
         fit: "cover",
         allowTransformationMetadata: false,
         frameRate: EXPORT_FPS,
         codec: "avc",
         bitrate: EXPORT_VIDEO_BITRATE,
         forceTranscode: true,
-        processedWidth: EXPORT_WIDTH,
-        processedHeight: EXPORT_HEIGHT,
+        processedWidth: exportW,
+        processedHeight: exportH,
         process: (sample) => {
           ctx.save();
           ctx.fillStyle = "#000000";
-          ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+          ctx.fillRect(0, 0, exportW, exportH);
 
           if (filterOption.cssFilter && filterOption.cssFilter !== "none") {
             ctx.filter = filterOption.cssFilter;
           }
-          sample.draw(ctx, 0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+          sample.draw(ctx, 0, 0, exportW, exportH);
           ctx.filter = "none";
 
           if (filterOption.overlayColor) {
             ctx.fillStyle = filterOption.overlayColor;
-            ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+            ctx.fillRect(0, 0, exportW, exportH);
           }
 
           if (filterOption.vignette && filterOption.vignette > 0) {
             const grad = ctx.createRadialGradient(
-              EXPORT_WIDTH * 0.5,
-              EXPORT_HEIGHT * 0.5,
-              EXPORT_WIDTH * 0.28,
-              EXPORT_WIDTH * 0.5,
-              EXPORT_HEIGHT * 0.5,
-              EXPORT_HEIGHT * 0.68
+              exportW * 0.5,
+              exportH * 0.5,
+              exportW * 0.28,
+              exportW * 0.5,
+              exportH * 0.5,
+              exportH * 0.68
             );
             grad.addColorStop(0, "rgba(0, 0, 0, 0)");
             grad.addColorStop(1, `rgba(0, 0, 0, ${filterOption.vignette})`);
             ctx.fillStyle = grad;
-            ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+            ctx.fillRect(0, 0, exportW, exportH);
           }
           ctx.restore();
 
@@ -143,8 +143,8 @@ async function exportWithMediabunny(
             ctx,
             quote,
             style,
-            EXPORT_WIDTH,
-            EXPORT_HEIGHT,
+            exportW,
+            exportH,
             resolvedFontFamily
           );
 
@@ -242,9 +242,10 @@ async function exportWithMediaRecorder(
     message: "Menyiapkan mode perekaman cadangan...",
   });
 
+  const { width: exportW, height: exportH } = ASPECT_RATIOS[style.aspectRatio];
   const canvas = document.createElement("canvas");
-  canvas.width = EXPORT_WIDTH;
-  canvas.height = EXPORT_HEIGHT;
+  canvas.width = exportW;
+  canvas.height = exportH;
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) {
     throw new Error("Canvas 2D tidak tersedia.");
@@ -328,16 +329,16 @@ async function exportWithMediaRecorder(
     await videoEl.play();
 
     const drawLoop = () => {
-      const vw = videoEl.videoWidth || EXPORT_WIDTH;
-      const vh = videoEl.videoHeight || EXPORT_HEIGHT;
+      const vw = videoEl.videoWidth || exportW;
+      const vh = videoEl.videoHeight || exportH;
 
       renderCompositeFrame(
         ctx,
         videoEl,
         vw,
         vh,
-        EXPORT_WIDTH,
-        EXPORT_HEIGHT,
+        exportW,
+        exportH,
         quote,
         style,
         resolvedFontFamily

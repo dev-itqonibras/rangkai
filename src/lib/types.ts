@@ -1,5 +1,49 @@
 export type TextAlignOption = "left" | "center" | "right";
 
+export type AspectRatioId = "9:16" | "3:4" | "1:1";
+
+export interface AspectRatioSpec {
+  id: AspectRatioId;
+  label: string;
+  width: number;
+  height: number;
+  cssAspect: string;
+  frameWidth: number;
+  frameHeight: number;
+}
+
+export const ASPECT_RATIO_ORDER: AspectRatioId[] = ["9:16", "3:4", "1:1"];
+
+export const ASPECT_RATIOS: Record<AspectRatioId, AspectRatioSpec> = {
+  "9:16": {
+    id: "9:16",
+    label: "9:16",
+    width: 1080,
+    height: 1920,
+    cssAspect: "9 / 16",
+    frameWidth: 432,
+    frameHeight: 768,
+  },
+  "3:4": {
+    id: "3:4",
+    label: "3:4",
+    width: 1080,
+    height: 1440,
+    cssAspect: "3 / 4",
+    frameWidth: 450,
+    frameHeight: 600,
+  },
+  "1:1": {
+    id: "1:1",
+    label: "1:1",
+    width: 1080,
+    height: 1080,
+    cssAspect: "1 / 1",
+    frameWidth: 512,
+    frameHeight: 512,
+  },
+};
+
 export type TextBackdropStyle = "none" | "shadow" | "soft-box" | "outline";
 
 export type FontId =
@@ -80,6 +124,7 @@ export interface PlacementResult {
 
 export interface TextStyleState {
   presetId: string;
+  aspectRatio: AspectRatioId;
   filterId: FilterId;
   fontId: FontId;
   textColor: string;

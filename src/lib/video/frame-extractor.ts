@@ -1,5 +1,5 @@
-const FRAME_WIDTH = 432;
-const FRAME_HEIGHT = 768;
+import { ASPECT_RATIOS, type AspectRatioId } from "@/lib/types";
+
 const MAX_DATA_URL_LENGTH = 195_000; // ~145 KB binary JPEG
 
 function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
@@ -38,11 +38,13 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
 function captureCenterCroppedFrame(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  ctx: CanvasRenderingContext2D
+  ctx: CanvasRenderingContext2D,
+  frameWidth: number,
+  frameHeight: number
 ): string {
-  const vw = video.videoWidth || FRAME_WIDTH;
-  const vh = video.videoHeight || FRAME_HEIGHT;
-  const targetRatio = FRAME_WIDTH / FRAME_HEIGHT;
+  const vw = video.videoWidth || frameWidth;
+  const vh = video.videoHeight || frameHeight;
+  const targetRatio = frameWidth / frameHeight;
   const sourceRatio = vw / vh;
 
   let sx = 0;
@@ -59,8 +61,8 @@ function captureCenterCroppedFrame(
   }
 
   ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+  ctx.fillRect(0, 0, frameWidth, frameHeight);
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, frameWidth, frameHeight);
 
   let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
   if (dataUrl.length > MAX_DATA_URL_LENGTH) {
@@ -70,14 +72,16 @@ function captureCenterCroppedFrame(
 }
 
 /**
- * Extracts 1–2 compressed 9:16 JPEG frames (< 150 KB each) from a local video URL
- * for Gemini Vision analysis (Auto-Placement & AI Quote).
+ * Extracts 1–2 compressed JPEG frames (< 150 KB each) cropped to the active aspect ratio
+ * from a local video URL for AI Vision analysis (Auto-Placement & AI Quote).
  */
 export async function extractVideoFrames(
   objectUrl: string,
   trimStart: number,
-  clipDuration: number
+  clipDuration: number,
+  aspectRatio: AspectRatioId = "9:16"
 ): Promise<string[]> {
+  const { frameWidth, frameHeight } = ASPECT_RATIOS[aspectRatio];
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
@@ -103,8 +107,8 @@ export async function extractVideoFrames(
   });
 
   const canvas = document.createElement("canvas");
-  canvas.width = FRAME_WIDTH;
-  canvas.height = FRAME_HEIGHT;
+  canvas.width = frameWidth;
+  canvas.height = frameHeight;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     video.src = "";
@@ -120,7 +124,9 @@ export async function extractVideoFrames(
   try {
     for (const ts of timestamps) {
       await seekVideo(video, ts);
-      frames.push(captureCenterCroppedFrame(video, canvas, ctx));
+      frames.push(
+        captureCenterCroppedFrame(video, canvas, ctx, frameWidth, frameHeight)
+      );
     }
   } finally {
     video.pause();

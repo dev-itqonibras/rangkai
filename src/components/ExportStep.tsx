@@ -10,11 +10,12 @@ import {
   Share2,
   Sparkles,
 } from "lucide-react";
-import type {
-  ExportResult,
-  RenderProgress,
-  TextStyleState,
-  VideoSourceInfo,
+import {
+  ASPECT_RATIOS,
+  type ExportResult,
+  type RenderProgress,
+  type TextStyleState,
+  type VideoSourceInfo,
 } from "@/lib/types";
 import { VideoPreview } from "./VideoPreview";
 
@@ -187,7 +188,11 @@ export function ExportStep({
           <div className="flex items-center justify-between text-xs text-[#B4B2AC]">
             <span className="flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-[#E6A96B]" />
-              <span>Resolusi HD 1080×1920 (9:16)</span>
+              <span>
+                Resolusi HD {ASPECT_RATIOS[style.aspectRatio].width}×
+                {ASPECT_RATIOS[style.aspectRatio].height} (
+                {ASPECT_RATIOS[style.aspectRatio].label})
+              </span>
             </span>
             <span>30 FPS • Audio Asli</span>
           </div>

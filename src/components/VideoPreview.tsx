@@ -6,12 +6,17 @@ import {
   Minimize2,
   Pause,
   Play,
+  Ratio,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FILTER_OPTIONS, FONT_OPTIONS } from "@/lib/presets";
-import type { TextStyleState, VideoSourceInfo } from "@/lib/types";
+import {
+  ASPECT_RATIOS,
+  type TextStyleState,
+  type VideoSourceInfo,
+} from "@/lib/types";
 import { TEXT_BOX_WIDTH_RATIO } from "@/lib/video/canvas-renderer";
 
 interface VideoPreviewProps {
@@ -20,7 +25,10 @@ interface VideoPreviewProps {
   placeholderQuote?: string;
   style: TextStyleState;
   interactiveDrag?: boolean;
+  isTextSelected?: boolean;
+  onSelectText?: () => void;
   onChangePosition?: (x: number, y: number) => void;
+  onCycleAspectRatio?: () => void;
   fillHeight?: boolean;
   isTrimming?: boolean;
   trimPreviewTime?: number | null;
@@ -49,7 +57,10 @@ export function VideoPreview({
   placeholderQuote,
   style,
   interactiveDrag = false,
+  isTextSelected = false,
+  onSelectText,
   onChangePosition,
+  onCycleAspectRatio,
   fillHeight = false,
   isTrimming = false,
   trimPreviewTime = null,
@@ -77,6 +88,7 @@ export function VideoPreview({
 
   const filterOption = FILTER_OPTIONS[style.filterId] ?? FILTER_OPTIONS.original;
   const fontOption = FONT_OPTIONS[style.fontId];
+  const ratioSpec = ASPECT_RATIOS[style.aspectRatio] ?? ASPECT_RATIOS["9:16"];
   const clipDuration = Math.max(0.1, video.clipDuration);
 
   // Measure normal preview container width for 1:1 font scaling
@@ -329,6 +341,7 @@ export function VideoPreview({
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    onSelectText?.();
     setIsDraggingText(true);
     updatePointerCoords(e.clientX, e.clientY);
   };
@@ -381,8 +394,10 @@ export function VideoPreview({
         className={`absolute select-none transition-shadow ${
           canDrag
             ? isDraggingText
-              ? "cursor-grabbing touch-none ring-1 ring-primary/90"
-              : "cursor-grab touch-none"
+              ? "cursor-grabbing touch-none ring-1 ring-primary"
+              : isTextSelected
+                ? "cursor-grab touch-none ring-1 ring-primary/85"
+                : "cursor-grab touch-none"
             : "pointer-events-none"
         }`}
         style={{
@@ -518,20 +533,39 @@ export function VideoPreview({
             </span>
           </div>
 
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label={inFullscreen ? "Keluar layar penuh" : "Layar penuh"}
-            onClick={() => setIsFullscreen(!inFullscreen)}
-            className="h-8 w-9 border border-border"
+          <div
+            role="group"
+            aria-label="Kontrol tampilan dan rasio"
+            className="inline-flex items-center overflow-hidden rounded-md border border-border bg-secondary divide-x divide-border"
           >
-            {inFullscreen ? (
-              <Minimize2 aria-hidden="true" />
-            ) : (
-              <Maximize2 aria-hidden="true" />
+            {onCycleAspectRatio && !inFullscreen && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Ubah rasio video, saat ini ${ratioSpec.label}`}
+                onClick={onCycleAspectRatio}
+                className="h-8 gap-1 rounded-none px-2.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent"
+              >
+                <Ratio className="size-3.5 text-primary" aria-hidden="true" />
+                <span>{ratioSpec.label}</span>
+              </Button>
             )}
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={inFullscreen ? "Keluar layar penuh" : "Layar penuh"}
+              onClick={() => setIsFullscreen(!inFullscreen)}
+              className="h-8 w-9 rounded-none text-foreground hover:bg-accent"
+            >
+              {inFullscreen ? (
+                <Minimize2 aria-hidden="true" />
+              ) : (
+                <Maximize2 aria-hidden="true" />
+              )}
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -551,11 +585,16 @@ export function VideoPreview({
               : "w-[250px] sm:w-[270px]"
           }
         >
-          {/* Square-cornered 9:16 video stage */}
+          {/* Square-cornered video stage matching active aspect ratio */}
           <div
             ref={containerRef}
-            className={`relative aspect-[9/16] overflow-hidden rounded-none border border-border bg-black ${
-              fillHeight ? "h-full max-h-full max-w-full" : "w-full"
+            style={{ aspectRatio: ratioSpec.cssAspect }}
+            className={`relative overflow-hidden rounded-none border border-border bg-black ${
+              fillHeight
+                ? style.aspectRatio === "1:1"
+                  ? "max-h-full w-full max-w-[300px]"
+                  : "h-full max-h-full max-w-full"
+                : "w-full"
             }`}
           >
             <video
@@ -636,7 +675,8 @@ export function VideoPreview({
           <div className="flex w-full max-w-md flex-1 items-center justify-center overflow-hidden">
             <div
               ref={fullscreenStageRef}
-              className="relative aspect-[9/16] h-full max-h-[calc(100dvh-108px)] max-w-full overflow-hidden rounded-none bg-black"
+              style={{ aspectRatio: ratioSpec.cssAspect }}
+              className="relative max-h-[calc(100dvh-108px)] max-w-full overflow-hidden rounded-none bg-black"
             >
               <video
                 ref={fullscreenVideoRef}
