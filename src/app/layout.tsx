@@ -1,0 +1,90 @@
+import type { Metadata, Viewport } from "next";
+import {
+  Caveat,
+  Cormorant_Garamond,
+  Lora,
+  Playfair_Display,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
+import { PwaRegistrar } from "@/components/PwaRegistrar";
+import "./globals.css";
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+});
+
+const lora = Lora({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-lora",
+  display: "swap",
+});
+
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-cormorant",
+  display: "swap",
+});
+
+const caveat = Caveat({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-caveat",
+  display: "swap",
+});
+
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-playfair",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Rangkai — Buat Video Quote Estetik",
+  description:
+    "Buat video Reels dan Shorts dengan teks quote estetik secara mudah langsung dari HP.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Rangkai",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/icon-192.png",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  themeColor: "#0C0C0E",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html
+      lang="id"
+      className={`dark ${plusJakarta.variable} ${lora.variable} ${cormorant.variable} ${caveat.variable} ${playfair.variable}`}
+    >
+      <body className="antialiased selection:bg-[#E6A96B]/30 selection:text-white">
+        <PwaRegistrar />
+        {children}
+      </body>
+    </html>
+  );
+}

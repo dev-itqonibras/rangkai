@@ -1,0 +1,425 @@
+import {
+  ALL_FORMATS,
+  BlobSource,
+  BufferTarget,
+  Conversion,
+  Input,
+  Mp4OutputFormat,
+  Output,
+} from "mediabunny";
+import { FILTER_OPTIONS, FONT_OPTIONS } from "@/lib/presets";
+import {
+  EXPORT_FPS,
+  EXPORT_HEIGHT,
+  EXPORT_VIDEO_BITRATE,
+  EXPORT_WIDTH,
+  type ExportResult,
+  type RenderProgress,
+  type TextStyleState,
+  type VideoSourceInfo,
+} from "@/lib/types";
+import {
+  drawQuoteText,
+  ensureCanvasFontReady,
+  renderCompositeFrame,
+} from "./canvas-renderer";
+
+interface ExportParams {
+  video: VideoSourceInfo;
+  quote: string;
+  style: TextStyleState;
+  onProgress: (progress: RenderProgress) => void;
+}
+
+function buildFileName(extension: "mp4" | "webm"): string {
+  const now = new Date();
+  const stamp = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+    "-",
+    String(now.getHours()).padStart(2, "0"),
+    String(now.getMinutes()).padStart(2, "0"),
+  ].join("");
+  return `rangkai-reels-${stamp}.${extension}`;
+}
+
+function isWebCodecsSupported(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof VideoEncoder !== "undefined" &&
+    typeof VideoDecoder !== "undefined"
+  );
+}
+
+async function exportWithMediabunny(
+  params: ExportParams,
+  resolvedFontFamily: string
+): Promise<ExportResult> {
+  const { video, quote, style, onProgress } = params;
+  const filterOption = FILTER_OPTIONS[style.filterId] ?? FILTER_OPTIONS.original;
+
+  onProgress({
+    phase: "preparing",
+    percent: 6,
+    message: "Menyiapkan mesin render HD...",
+  });
+
+  const canvas = document.createElement("canvas");
+  canvas.width = EXPORT_WIDTH;
+  canvas.height = EXPORT_HEIGHT;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) {
+    throw new Error("Canvas 2D tidak tersedia.");
+  }
+
+  const input = new Input({
+    source: new BlobSource(video.file),
+    formats: ALL_FORMATS,
+  });
+
+  const target = new BufferTarget();
+  const output = new Output({
+    format: new Mp4OutputFormat({ fastStart: "in-memory" }),
+    target,
+  });
+
+  const trimEnd = Math.min(video.duration, video.trimStart + video.clipDuration);
+
+  try {
+    const conversion = await Conversion.init({
+      input,
+      output,
+      tracks: "primary",
+      showWarnings: false,
+      trim: {
+        start: video.trimStart,
+        end: trimEnd > video.trimStart ? trimEnd : undefined,
+      },
+      video: {
+        width: EXPORT_WIDTH,
+        height: EXPORT_HEIGHT,
+        fit: "cover",
+        allowTransformationMetadata: false,
+        frameRate: EXPORT_FPS,
+        codec: "avc",
+        bitrate: EXPORT_VIDEO_BITRATE,
+        forceTranscode: true,
+        processedWidth: EXPORT_WIDTH,
+        processedHeight: EXPORT_HEIGHT,
+        process: (sample) => {
+          ctx.save();
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+
+          if (filterOption.cssFilter && filterOption.cssFilter !== "none") {
+            ctx.filter = filterOption.cssFilter;
+          }
+          sample.draw(ctx, 0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+          ctx.filter = "none";
+
+          if (filterOption.overlayColor) {
+            ctx.fillStyle = filterOption.overlayColor;
+            ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+          }
+
+          if (filterOption.vignette && filterOption.vignette > 0) {
+            const grad = ctx.createRadialGradient(
+              EXPORT_WIDTH * 0.5,
+              EXPORT_HEIGHT * 0.5,
+              EXPORT_WIDTH * 0.28,
+              EXPORT_WIDTH * 0.5,
+              EXPORT_HEIGHT * 0.5,
+              EXPORT_HEIGHT * 0.68
+            );
+            grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+            grad.addColorStop(1, `rgba(0, 0, 0, ${filterOption.vignette})`);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+          }
+          ctx.restore();
+
+          drawQuoteText(
+            ctx,
+            quote,
+            style,
+            EXPORT_WIDTH,
+            EXPORT_HEIGHT,
+            resolvedFontFamily
+          );
+
+          return canvas;
+        },
+      },
+      audio: {
+        codec: "aac",
+        bitrate: 128_000,
+      },
+    });
+
+    if (!conversion.isValid) {
+      throw new Error("Konfigurasi WebCodecs tidak valid untuk video ini.");
+    }
+
+    conversion.onProgress = (ratio) => {
+      const pct = Math.min(96, Math.max(8, Math.round(8 + ratio * 88)));
+      onProgress({
+        phase: "rendering",
+        percent: pct,
+        message: `Merender video HD...`,
+      });
+    };
+
+    await conversion.execute();
+
+    onProgress({
+      phase: "finalizing",
+      percent: 98,
+      message: "Menyelesaikan file MP4...",
+    });
+
+    const buffer = target.buffer;
+    if (!buffer || buffer.byteLength === 0) {
+      throw new Error("Hasil render MP4 kosong.");
+    }
+
+    const blob = new Blob([buffer], { type: "video/mp4" });
+    const url = URL.createObjectURL(blob);
+
+    onProgress({
+      phase: "done",
+      percent: 100,
+      message: "Video siap disimpan!",
+    });
+
+    return {
+      blob,
+      url,
+      fileName: buildFileName("mp4"),
+      mimeType: "video/mp4",
+      engine: "webcodecs",
+      sizeBytes: blob.size,
+    };
+  } finally {
+    input.dispose();
+  }
+}
+
+function pickMediaRecorderMimeType(): { mimeType: string; ext: "mp4" | "webm" } {
+  const candidates: Array<{ mimeType: string; ext: "mp4" | "webm" }> = [
+    { mimeType: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+    { mimeType: "video/mp4", ext: "mp4" },
+    { mimeType: "video/webm;codecs=vp9,opus", ext: "webm" },
+    { mimeType: "video/webm;codecs=vp8,opus", ext: "webm" },
+    { mimeType: "video/webm", ext: "webm" },
+  ];
+
+  for (const candidate of candidates) {
+    if (
+      typeof MediaRecorder !== "undefined" &&
+      MediaRecorder.isTypeSupported(candidate.mimeType)
+    ) {
+      return candidate;
+    }
+  }
+
+  return { mimeType: "", ext: "webm" };
+}
+
+async function exportWithMediaRecorder(
+  params: ExportParams,
+  resolvedFontFamily: string
+): Promise<ExportResult> {
+  const { video, quote, style, onProgress } = params;
+
+  if (typeof MediaRecorder === "undefined") {
+    throw new Error("Browser ini belum mendukung perekaman video di perangkat.");
+  }
+
+  onProgress({
+    phase: "preparing",
+    percent: 8,
+    message: "Menyiapkan mode perekaman cadangan...",
+  });
+
+  const canvas = document.createElement("canvas");
+  canvas.width = EXPORT_WIDTH;
+  canvas.height = EXPORT_HEIGHT;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) {
+    throw new Error("Canvas 2D tidak tersedia.");
+  }
+
+  const videoEl = document.createElement("video");
+  videoEl.src = video.objectUrl;
+  videoEl.playsInline = true;
+  videoEl.muted = false;
+  videoEl.preload = "auto";
+  videoEl.crossOrigin = "anonymous";
+
+  await new Promise<void>((resolve, reject) => {
+    videoEl.onloadeddata = () => resolve();
+    videoEl.onerror = () => reject(new Error("Gagal memuat video untuk export."));
+    videoEl.load();
+  });
+
+  const trimStart = video.trimStart;
+  const trimEnd = Math.min(video.duration, trimStart + video.clipDuration);
+  videoEl.currentTime = trimStart;
+
+  await new Promise<void>((resolve) => {
+    const onSeeked = () => resolve();
+    videoEl.addEventListener("seeked", onSeeked, { once: true });
+    window.setTimeout(resolve, 600);
+  });
+
+  const canvasStream = canvas.captureStream(EXPORT_FPS);
+  let audioCtx: AudioContext | null = null;
+  const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+
+  try {
+    const AudioCtxClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    audioCtx = new AudioCtxClass();
+    const sourceNode = audioCtx.createMediaElementSource(videoEl);
+    const destNode = audioCtx.createMediaStreamDestination();
+    sourceNode.connect(destNode);
+    for (const track of destNode.stream.getAudioTracks()) {
+      combinedTracks.push(track);
+    }
+  } catch {
+    // Proceed with video-only if audio graph cannot attach
+  }
+
+  const combinedStream = new MediaStream(combinedTracks);
+  const { mimeType, ext } = pickMediaRecorderMimeType();
+  const recorder = new MediaRecorder(combinedStream, {
+    ...(mimeType ? { mimeType } : {}),
+    videoBitsPerSecond: EXPORT_VIDEO_BITRATE,
+    audioBitsPerSecond: 128_000,
+  });
+
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) {
+      chunks.push(ev.data);
+    }
+  };
+
+  let rafId = 0;
+
+  try {
+    const stoppedPromise = new Promise<Blob>((resolve, reject) => {
+      recorder.onstop = () => {
+        const finalType = mimeType || (ext === "mp4" ? "video/mp4" : "video/webm");
+        resolve(new Blob(chunks, { type: finalType }));
+      };
+      recorder.onerror = () => {
+        reject(new Error("Perekaman video gagal di tengah jalan."));
+      };
+    });
+
+    recorder.start(250);
+    if (audioCtx && audioCtx.state === "suspended") {
+      await audioCtx.resume().catch(() => undefined);
+    }
+    await videoEl.play();
+
+    const drawLoop = () => {
+      const vw = videoEl.videoWidth || EXPORT_WIDTH;
+      const vh = videoEl.videoHeight || EXPORT_HEIGHT;
+
+      renderCompositeFrame(
+        ctx,
+        videoEl,
+        vw,
+        vh,
+        EXPORT_WIDTH,
+        EXPORT_HEIGHT,
+        quote,
+        style,
+        resolvedFontFamily
+      );
+
+      const elapsed = Math.max(0, videoEl.currentTime - trimStart);
+      const ratio = video.clipDuration > 0 ? Math.min(1, elapsed / video.clipDuration) : 1;
+      onProgress({
+        phase: "rendering",
+        percent: Math.min(96, Math.max(10, Math.round(10 + ratio * 86))),
+        message: "Merekam video & audio asli...",
+      });
+
+      if (videoEl.ended || videoEl.currentTime >= trimEnd - 0.04) {
+        videoEl.pause();
+        if (recorder.state !== "inactive") {
+          recorder.stop();
+        }
+        return;
+      }
+
+      rafId = window.requestAnimationFrame(drawLoop);
+    };
+
+    rafId = window.requestAnimationFrame(drawLoop);
+
+    const blob = await stoppedPromise;
+
+    onProgress({
+      phase: "done",
+      percent: 100,
+      message: "Video siap disimpan!",
+    });
+
+    const url = URL.createObjectURL(blob);
+    return {
+      blob,
+      url,
+      fileName: buildFileName(ext),
+      mimeType: blob.type || (ext === "mp4" ? "video/mp4" : "video/webm"),
+      engine: "mediarecorder",
+      sizeBytes: blob.size,
+    };
+  } finally {
+    window.cancelAnimationFrame(rafId);
+    videoEl.pause();
+    videoEl.removeAttribute("src");
+    videoEl.load();
+    combinedStream.getTracks().forEach((t) => t.stop());
+    if (audioCtx) {
+      audioCtx.close().catch(() => undefined);
+    }
+  }
+}
+
+export async function exportVideoWithOverlay(
+  params: ExportParams
+): Promise<ExportResult> {
+  const { style, onProgress } = params;
+  const fontOption = FONT_OPTIONS[style.fontId];
+
+  onProgress({
+    phase: "preparing",
+    percent: 3,
+    message: "Memastikan huruf & gaya siap...",
+  });
+
+  const resolvedFontFamily = await ensureCanvasFontReady(
+    fontOption,
+    style.fontSize * fontOption.scaleFactor
+  );
+
+  if (isWebCodecsSupported()) {
+    try {
+      return await exportWithMediabunny(params, resolvedFontFamily);
+    } catch (err) {
+      console.warn(
+        "[Rangkai Export] WebCodecs/mediabunny gagal, beralih ke MediaRecorder:",
+        err
+      );
+    }
+  }
+
+  return exportWithMediaRecorder(params, resolvedFontFamily);
+}
