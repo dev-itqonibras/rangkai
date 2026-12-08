@@ -242,7 +242,17 @@ export function drawQuoteText(
 
   const firstLineY = centerY - halfBlockH + lineHeightPx / 2;
   for (let i = 0; i < lines.length; i += 1) {
-    ctx.fillText(lines[i], textAnchorX, firstLineY + i * lineHeightPx);
+    const lineY = firstLineY + i * lineHeightPx;
+    if (style.backdrop === "outline") {
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = Math.max(3, Math.round(fontSizePx * 0.085));
+      ctx.strokeStyle = darkText
+        ? "rgba(255, 255, 255, 0.92)"
+        : "rgba(0, 0, 0, 0.92)";
+      ctx.strokeText(lines[i], textAnchorX, lineY);
+    }
+    ctx.fillText(lines[i], textAnchorX, lineY);
   }
 
   ctx.restore();

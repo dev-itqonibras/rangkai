@@ -17,6 +17,7 @@ import { TEXT_BOX_WIDTH_RATIO } from "@/lib/video/canvas-renderer";
 interface VideoPreviewProps {
   video: VideoSourceInfo;
   quote: string;
+  placeholderQuote?: string;
   style: TextStyleState;
   interactiveDrag?: boolean;
   onChangePosition?: (x: number, y: number) => void;
@@ -45,6 +46,7 @@ function formatTime(sec: number): string {
 export function VideoPreview({
   video,
   quote,
+  placeholderQuote,
   style,
   interactiveDrag = false,
   onChangePosition,
@@ -339,30 +341,43 @@ export function VideoPreview({
   const progressPercent = Math.min(100, Math.max(0, (currentOffset / clipDuration) * 100));
 
   const renderQuoteOverlay = (stageWidth: number, allowDrag: boolean) => {
-    if (quote.trim().length === 0) return null;
+    const hasRealQuote = quote.trim().length > 0;
+    const displayText = hasRealQuote ? quote : placeholderQuote?.trim() ?? "";
+    if (displayText.length === 0) return null;
+
+    const isPlaceholder = !hasRealQuote;
     const scaleRatio = stageWidth / 1080;
     const computedFontSize = Math.max(
       11,
       Math.round(style.fontSize * fontOption.scaleFactor * scaleRatio * 10) / 10
     );
+    const strokeWidthPx = Math.max(1.2, Math.round(computedFontSize * 0.085 * 10) / 10);
+    const strokeColor = darkText
+      ? "rgba(255, 255, 255, 0.92)"
+      : "rgba(0, 0, 0, 0.92)";
+
+    const posX = isPlaceholder ? 50 : style.x;
+    const posY = isPlaceholder ? 50 : style.y;
+    const textAlign = isPlaceholder ? "center" : style.align;
+    const canDrag = allowDrag && !isPlaceholder;
 
     return (
       <div
-        onPointerDown={allowDrag ? handleTextPointerDown : undefined}
-        onPointerMove={allowDrag ? handleTextPointerMove : undefined}
-        onPointerUp={allowDrag ? handleTextPointerUp : undefined}
-        onPointerCancel={allowDrag ? handleTextPointerUp : undefined}
+        onPointerDown={canDrag ? handleTextPointerDown : undefined}
+        onPointerMove={canDrag ? handleTextPointerMove : undefined}
+        onPointerUp={canDrag ? handleTextPointerUp : undefined}
+        onPointerCancel={canDrag ? handleTextPointerUp : undefined}
         className={`absolute select-none transition-shadow ${
-          allowDrag
+          canDrag
             ? "cursor-grab touch-none ring-2 ring-primary/85 active:cursor-grabbing"
             : "pointer-events-none"
         }`}
         style={{
-          left: `${style.x}%`,
-          top: `${style.y}%`,
+          left: `${posX}%`,
+          top: `${posY}%`,
           transform: "translate(-50%, -50%)",
           width: `${TEXT_BOX_WIDTH_RATIO * 100}%`,
-          textAlign: style.align,
+          textAlign,
         }}
       >
         <div
@@ -373,6 +388,12 @@ export function VideoPreview({
             fontSize: `${computedFontSize}px`,
             lineHeight: fontOption.lineHeight,
             color: style.textColor,
+            WebkitTextStroke:
+              style.backdrop === "outline"
+                ? `${strokeWidthPx}px ${strokeColor}`
+                : undefined,
+            paintOrder:
+              style.backdrop === "outline" ? "stroke fill" : undefined,
             textShadow:
               style.backdrop === "shadow"
                 ? darkText
@@ -395,7 +416,7 @@ export function VideoPreview({
                 : undefined,
           }}
         >
-          {quote}
+          {displayText}
         </div>
       </div>
     );

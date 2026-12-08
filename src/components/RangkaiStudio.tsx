@@ -16,7 +16,7 @@ import {
   FALLBACK_AI_MODELS,
   type AiModelOption,
 } from "@/lib/ai-models";
-import { PRESETS } from "@/lib/presets";
+import { DEFAULT_PRESET } from "@/lib/presets";
 import {
   MAX_VIDEO_DURATION_SEC,
   type ExportResult,
@@ -41,7 +41,7 @@ import {
 } from "./StyleAndQuoteStep";
 import { VideoUploadStep } from "./VideoUploadStep";
 
-const INITIAL_PRESET = PRESETS[0];
+const INITIAL_PRESET = DEFAULT_PRESET;
 
 const DEFAULT_STYLE: TextStyleState = {
   presetId: INITIAL_PRESET.id,
@@ -347,12 +347,14 @@ export function RangkaiStudio() {
       x: placement.x,
       y: placement.y,
       align: placement.align,
-      textColor: placement.textColor,
-      backdrop: placement.hasShadow
-        ? prev.backdrop === "soft-box"
-          ? "soft-box"
-          : "shadow"
-        : "none",
+      textColor:
+        prev.backdrop === "outline" ? prev.textColor : placement.textColor,
+      backdrop:
+        prev.backdrop === "soft-box" || prev.backdrop === "outline"
+          ? prev.backdrop
+          : placement.hasShadow
+            ? "shadow"
+            : "none",
     }));
   }, []);
 
@@ -734,6 +736,7 @@ export function RangkaiStudio() {
             editorMode={editorMode}
             activeTool={activeTool}
             trimThumbnails={trimThumbnails}
+            snapshotUrl={frames[0] ?? trimThumbnails[0]}
             onSelectTool={handleSelectTool}
             onToggleEditorMode={handleToggleEditorMode}
             onChangeTrimRange={handleChangeTrimRange}

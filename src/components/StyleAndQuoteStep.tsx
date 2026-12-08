@@ -24,12 +24,16 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import type { AiModelOption } from "@/lib/ai-models";
 import {
   BACKDROP_OPTIONS,
+  DEFAULT_PRESET,
   FILTER_LIST,
+  FILTER_OPTIONS,
   FONT_LIST,
+  FONT_OPTIONS,
   PRESETS,
   TEXT_COLOR_SWATCHES,
 } from "@/lib/presets";
@@ -94,6 +98,7 @@ interface StyleAndQuoteStepProps {
   editorMode: EditorMode;
   activeTool: EditorToolId | null;
   trimThumbnails: string[];
+  snapshotUrl?: string;
   onSelectTool: (tool: EditorToolId | null) => void;
   onToggleEditorMode: () => void;
   onChangeTrimRange: (startSec: number, durationSec: number) => void;
@@ -129,6 +134,7 @@ export function StyleAndQuoteStep({
   editorMode,
   activeTool,
   trimThumbnails,
+  snapshotUrl,
   onSelectTool,
   onToggleEditorMode,
   onChangeTrimRange,
@@ -162,6 +168,123 @@ export function StyleAndQuoteStep({
 
   const panelTool = activeTool ?? renderedTool;
   const isPanelOpen = activeTool !== null;
+  const showSamplePlaceholder =
+    activeTool === "preset" ||
+    activeTool === "huruf" ||
+    activeTool === "warna" ||
+    activeTool === "latar" ||
+    activeTool === "posisi";
+
+  const renderPresetCard = (preset: PresetConfig) => {
+    const isActive = style.presetId === preset.id;
+    const presetFilter = FILTER_OPTIONS[preset.filterId] ?? FILTER_OPTIONS.original;
+    const presetFont = FONT_OPTIONS[preset.fontId];
+
+    return (
+      <button
+        key={preset.id}
+        type="button"
+        onClick={() => onSelectPreset(preset)}
+        className="group flex w-[84px] shrink-0 flex-col items-center gap-1.5 text-center focus-visible:outline-none"
+      >
+        <div
+          className={cn(
+            "relative h-[112px] w-[84px] overflow-hidden rounded-lg border transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
+            isActive
+              ? "border-primary ring-2 ring-primary/80"
+              : "border-border bg-background"
+          )}
+        >
+          {snapshotUrl ? (
+            <img
+              src={snapshotUrl}
+              alt=""
+              width={84}
+              height={112}
+              draggable={false}
+              className="h-full w-full object-cover"
+              style={{
+                filter:
+                  presetFilter.cssFilter === "none"
+                    ? undefined
+                    : presetFilter.cssFilter,
+              }}
+            />
+          ) : (
+            <div
+              className="h-full w-full"
+              style={{ background: preset.accentSwatch }}
+            />
+          )}
+
+          {presetFilter.overlayColor && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{ backgroundColor: presetFilter.overlayColor }}
+            />
+          )}
+
+          {presetFilter.vignette && presetFilter.vignette > 0 ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 30%, rgba(0,0,0,${presetFilter.vignette}) 100%)`,
+              }}
+            />
+          ) : null}
+
+          {/* Sample "Aa" preview in preset's exact typography & backdrop */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
+            <span
+              className="leading-none"
+              style={{
+                fontFamily: presetFont.fontFamily,
+                fontWeight: presetFont.weight,
+                fontSize: `${Math.round(24 * presetFont.scaleFactor)}px`,
+                color: preset.textColor,
+                WebkitTextStroke:
+                  preset.backdrop === "outline"
+                    ? "2px rgba(0, 0, 0, 0.92)"
+                    : undefined,
+                paintOrder:
+                  preset.backdrop === "outline" ? "stroke fill" : undefined,
+                textShadow:
+                  preset.backdrop === "shadow"
+                    ? "0 2px 6px rgba(0, 0, 0, 0.85)"
+                    : "none",
+                backgroundColor:
+                  preset.backdrop === "soft-box"
+                    ? "rgba(10, 10, 14, 0.55)"
+                    : "transparent",
+                padding: preset.backdrop === "soft-box" ? "4px 8px" : undefined,
+                borderRadius:
+                  preset.backdrop === "soft-box" ? "6px" : undefined,
+              }}
+            >
+              Aa
+            </span>
+          </div>
+
+          {isActive && (
+            <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+              <Check className="size-3 stroke-[3]" aria-hidden="true" />
+            </span>
+          )}
+        </div>
+
+        <span
+          className={cn(
+            "w-full truncate text-[11px] font-medium leading-tight",
+            isActive ? "text-primary" : "text-muted-foreground"
+          )}
+        >
+          {preset.name}
+        </span>
+      </button>
+    );
+  };
 
   const tools: ToolItem[] =
     editorMode === "simple"
@@ -209,6 +332,9 @@ export function StyleAndQuoteStep({
         <VideoPreview
           video={video}
           quote={quote}
+          placeholderQuote={
+            showSamplePlaceholder ? "Ini contoh teks quote" : undefined
+          }
           style={style}
           fillHeight
           interactiveDrag={activeTool === "posisi"}
@@ -308,37 +434,13 @@ export function StyleAndQuoteStep({
               {/* Active Panel Body */}
               <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               {panelTool === "preset" && (
-                <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
-                  {PRESETS.map((preset) => {
-                    const isActive = style.presetId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => onSelectPreset(preset)}
-                        className={cn(
-                          "flex w-[112px] shrink-0 flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors",
-                          isActive
-                            ? "border-primary bg-accent"
-                            : "border-border bg-background hover:bg-secondary/60"
-                        )}
-                      >
-                        <div
-                          className="relative h-10 w-full rounded-md border border-white/10"
-                          style={{ background: preset.accentSwatch }}
-                        >
-                          {isActive && (
-                            <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                              <Check className="size-3 stroke-[3]" aria-hidden="true" />
-                            </span>
-                          )}
-                        </div>
-                        <p className="truncate text-xs font-medium text-foreground">
-                          {preset.name}
-                        </p>
-                      </button>
-                    );
-                  })}
+                <div className="no-scrollbar -mx-1 flex items-start gap-2.5 overflow-x-auto px-1 py-1">
+                  {renderPresetCard(DEFAULT_PRESET)}
+                  <Separator
+                    orientation="vertical"
+                    className="mt-1 h-[104px] shrink-0 bg-border"
+                  />
+                  {PRESETS.map((preset) => renderPresetCard(preset))}
                 </div>
               )}
 
@@ -563,7 +665,7 @@ export function StyleAndQuoteStep({
               )}
 
               {panelTool === "latar" && (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {BACKDROP_OPTIONS.map((opt) => {
                     const active = style.backdrop === opt.id;
                     return (
@@ -575,6 +677,7 @@ export function StyleAndQuoteStep({
                         onClick={() =>
                           onUpdateStyle({
                             backdrop: opt.id as TextBackdropStyle,
+                            presetId: "custom",
                           })
                         }
                         className="w-full"

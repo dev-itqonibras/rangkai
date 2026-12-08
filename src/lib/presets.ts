@@ -119,6 +119,17 @@ export const FILTER_OPTIONS: Record<FilterId, FilterOption> = {
 
 export const FILTER_LIST: FilterOption[] = Object.values(FILTER_OPTIONS);
 
+export const DEFAULT_PRESET: PresetConfig = {
+  id: "default",
+  name: "Default",
+  description: "Asli tanpa filter, huruf bersih",
+  filterId: "original",
+  fontId: "plus-jakarta",
+  textColor: "#FFFFFF",
+  backdrop: "outline",
+  accentSwatch: "linear-gradient(135deg, #27272A 0%, #141417 100%)",
+};
+
 export const PRESETS: PresetConfig[] = [
   {
     id: "warm-tenang",
@@ -172,6 +183,8 @@ export const PRESETS: PresetConfig[] = [
   },
 ];
 
+export const ALL_PRESETS: PresetConfig[] = [DEFAULT_PRESET, ...PRESETS];
+
 export const TEXT_COLOR_SWATCHES = [
   { label: "Putih", value: "#FFFFFF" },
   { label: "Krem Hangat", value: "#FFF4E0" },
@@ -181,10 +194,11 @@ export const TEXT_COLOR_SWATCHES = [
 
 export const BACKDROP_OPTIONS: { id: TextBackdropStyle; label: string }[] = [
   { id: "none", label: "Tanpa Latar" },
-  { id: "shadow", label: "Bayangan Halus" },
+  { id: "outline", label: "Garis Tepi" },
+  { id: "shadow", label: "Bayangan" },
   { id: "soft-box", label: "Kotak Lembut" },
 ];
 
 export function getPresetById(id: string): PresetConfig {
-  return PRESETS.find((preset) => preset.id === id) ?? PRESETS[0];
+  return ALL_PRESETS.find((preset) => preset.id === id) ?? DEFAULT_PRESET;
 }

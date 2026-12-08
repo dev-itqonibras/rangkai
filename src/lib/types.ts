@@ -1,6 +1,6 @@
 export type TextAlignOption = "left" | "center" | "right";
 
-export type TextBackdropStyle = "none" | "shadow" | "soft-box";
+export type TextBackdropStyle = "none" | "shadow" | "soft-box" | "outline";
 
 export type FontId =
   | "lora"
