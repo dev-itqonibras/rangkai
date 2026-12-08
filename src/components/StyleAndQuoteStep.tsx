@@ -266,6 +266,85 @@ export function StyleAndQuoteStep({
     setTrimRevision((prev) => prev + 1);
   };
 
+  const activeOptionClass =
+    "border-primary bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary";
+
+  const renderFilterCard = (flt: (typeof FILTER_LIST)[number]) => {
+    const isActive = style.filterId === flt.id;
+    return (
+      <button
+        key={flt.id}
+        type="button"
+        onClick={() =>
+          onUpdateStyle({
+            filterId: flt.id as FilterId,
+            presetId: "custom",
+          })
+        }
+        className="group flex w-[68px] shrink-0 flex-col items-center gap-1 text-center focus-visible:outline-none"
+      >
+        <div
+          className={cn(
+            "relative h-[88px] w-[68px] overflow-hidden rounded-lg border transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
+            isActive
+              ? "border-primary ring-1 ring-primary"
+              : "border-border bg-background"
+          )}
+        >
+          {snapshotUrl ? (
+            <img
+              src={snapshotUrl}
+              alt=""
+              width={68}
+              height={88}
+              draggable={false}
+              className="h-full w-full object-cover"
+              style={{
+                filter:
+                  flt.cssFilter === "none" ? undefined : flt.cssFilter,
+              }}
+            />
+          ) : (
+            <div className="h-full w-full" style={{ background: flt.swatch }} />
+          )}
+
+          {flt.overlayColor && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{ backgroundColor: flt.overlayColor }}
+            />
+          )}
+
+          {flt.vignette && flt.vignette > 0 ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 30%, rgba(0,0,0,${flt.vignette}) 100%)`,
+              }}
+            />
+          ) : null}
+
+          {isActive && (
+            <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full border border-primary bg-background/90 text-primary">
+              <Check className="size-2.5 stroke-[3]" aria-hidden="true" />
+            </span>
+          )}
+        </div>
+
+        <span
+          className={cn(
+            "w-full truncate text-[11px] font-medium leading-tight",
+            isActive ? "text-primary" : "text-muted-foreground"
+          )}
+        >
+          {flt.name}
+        </span>
+      </button>
+    );
+  };
+
   const renderPresetCard = (preset: PresetConfig) => {
     const isActive = style.presetId === preset.id;
     const presetFilter = FILTER_OPTIONS[preset.filterId] ?? FILTER_OPTIONS.original;
@@ -358,8 +437,8 @@ export function StyleAndQuoteStep({
           </div>
 
           {isActive && (
-            <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
-              <Check className="size-3 stroke-[3]" aria-hidden="true" />
+            <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-primary bg-background/90 text-primary">
+              <Check className="size-2.5 stroke-[3]" aria-hidden="true" />
             </span>
           )}
         </div>
@@ -559,9 +638,12 @@ export function StyleAndQuoteStep({
                       <Button
                         type="button"
                         size="sm"
-                        variant={quoteMode === "ai" ? "default" : "ghost"}
+                        variant={quoteMode === "ai" ? "outline" : "ghost"}
                         onClick={() => setQuoteMode("ai")}
-                        className="h-8 text-xs"
+                        className={cn(
+                          "h-8 text-xs",
+                          quoteMode === "ai" && activeOptionClass
+                        )}
                       >
                         <Wand2 aria-hidden="true" />
                         <span>Bantuan AI</span>
@@ -569,9 +651,12 @@ export function StyleAndQuoteStep({
                       <Button
                         type="button"
                         size="sm"
-                        variant={quoteMode === "manual" ? "default" : "ghost"}
+                        variant={quoteMode === "manual" ? "outline" : "ghost"}
                         onClick={() => setQuoteMode("manual")}
-                        className="h-8 text-xs"
+                        className={cn(
+                          "h-8 text-xs",
+                          quoteMode === "manual" && activeOptionClass
+                        )}
                       >
                         <PenLine aria-hidden="true" />
                         <span>Tulis Sendiri</span>
@@ -683,37 +768,20 @@ export function StyleAndQuoteStep({
 
                 {panelTool === "gaya" && (
                   <div className="space-y-3.5">
-                    {/* Filter */}
+                    {/* Filter Snapshot Cards (Asli | Color Filters) */}
                     <div className="space-y-1.5">
                       <span className="text-xs text-muted-foreground">
                         Filter Video
                       </span>
-                      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-                        {FILTER_LIST.map((flt) => {
-                          const active = style.filterId === flt.id;
-                          return (
-                            <Button
-                              key={flt.id}
-                              type="button"
-                              size="sm"
-                              variant={active ? "default" : "secondary"}
-                              onClick={() =>
-                                onUpdateStyle({
-                                  filterId: flt.id as FilterId,
-                                  presetId: "custom",
-                                })
-                              }
-                              className="shrink-0"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="h-3 w-3 rounded-full border border-white/30"
-                                style={{ background: flt.swatch }}
-                              />
-                              <span>{flt.name}</span>
-                            </Button>
-                          );
-                        })}
+                      <div className="no-scrollbar -mx-1 flex items-start gap-2 overflow-x-auto px-1 py-0.5">
+                        {renderFilterCard(FILTER_OPTIONS.original)}
+                        <Separator
+                          orientation="vertical"
+                          className="mt-1 h-[80px] shrink-0 bg-border"
+                        />
+                        {FILTER_LIST.filter((f) => f.id !== "original").map(
+                          (flt) => renderFilterCard(flt)
+                        )}
                       </div>
                     </div>
 
@@ -730,14 +798,17 @@ export function StyleAndQuoteStep({
                               key={font.id}
                               type="button"
                               size="sm"
-                              variant={active ? "default" : "secondary"}
+                              variant={active ? "outline" : "secondary"}
                               onClick={() =>
                                 onUpdateStyle({
                                   fontId: font.id as FontId,
                                   presetId: "custom",
                                 })
                               }
-                              className="shrink-0"
+                              className={cn(
+                                "shrink-0",
+                                active && activeOptionClass
+                              )}
                             >
                               <span
                                 style={{
@@ -776,7 +847,7 @@ export function StyleAndQuoteStep({
                               className={cn(
                                 "flex flex-col items-center justify-center gap-1 rounded-md border py-1.5 text-[11px] font-medium transition-colors",
                                 active
-                                  ? "border-primary bg-accent text-foreground"
+                                  ? "border-primary bg-primary/10 text-primary"
                                   : "border-border bg-background text-muted-foreground hover:bg-secondary/60"
                               )}
                             >
@@ -805,14 +876,17 @@ export function StyleAndQuoteStep({
                               key={opt.id}
                               type="button"
                               size="sm"
-                              variant={active ? "default" : "secondary"}
+                              variant={active ? "outline" : "secondary"}
                               onClick={() =>
                                 onUpdateStyle({
                                   backdrop: opt.id as TextBackdropStyle,
                                   presetId: "custom",
                                 })
                               }
-                              className="w-full"
+                              className={cn(
+                                "w-full",
+                                active && activeOptionClass
+                              )}
                             >
                               {opt.label}
                             </Button>
@@ -859,7 +933,7 @@ export function StyleAndQuoteStep({
                               className={cn(
                                 "flex flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center transition-colors",
                                 isMatch
-                                  ? "border-primary bg-primary text-primary-foreground"
+                                  ? "border-primary bg-primary/10 text-primary"
                                   : "border-border bg-background/90 text-foreground hover:bg-secondary"
                               )}
                             >
@@ -870,7 +944,7 @@ export function StyleAndQuoteStep({
                                 className={cn(
                                   "text-[10px] leading-tight",
                                   isMatch
-                                    ? "text-primary-foreground/80"
+                                    ? "text-primary/80"
                                     : "text-muted-foreground"
                                 )}
                               >
@@ -898,19 +972,22 @@ export function StyleAndQuoteStep({
                             label: string;
                             Icon: typeof AlignLeft;
                           }[]
-                        ).map(({ id, label, Icon }) => (
-                          <Button
-                            key={id}
-                            type="button"
-                            size="sm"
-                            variant={style.align === id ? "default" : "secondary"}
-                            onClick={() => onUpdateStyle({ align: id })}
-                            className="w-full"
-                          >
-                            <Icon aria-hidden="true" />
-                            <span>{label}</span>
-                          </Button>
-                        ))}
+                        ).map(({ id, label, Icon }) => {
+                          const active = style.align === id;
+                          return (
+                            <Button
+                              key={id}
+                              type="button"
+                              size="sm"
+                              variant={active ? "outline" : "secondary"}
+                              onClick={() => onUpdateStyle({ align: id })}
+                              className={cn("w-full", active && activeOptionClass)}
+                            >
+                              <Icon aria-hidden="true" />
+                              <span>{label}</span>
+                            </Button>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -976,10 +1053,13 @@ export function StyleAndQuoteStep({
                             key={sec}
                             type="button"
                             size="sm"
-                            variant={isActive ? "default" : "secondary"}
+                            variant={isActive ? "outline" : "secondary"}
                             disabled={disabled}
                             onClick={() => handleApplyAutoDuration(sec)}
-                            className="w-full tabular-nums"
+                            className={cn(
+                              "w-full tabular-nums",
+                              isActive && activeOptionClass
+                            )}
                           >
                             {sec}d
                           </Button>
