@@ -2,20 +2,28 @@
 
 import { useState } from "react";
 import {
+  ALargeSmall,
   AlignCenter,
   AlignLeft,
   AlignRight,
-  ArrowLeft,
-  ArrowRight,
   Check,
+  Contrast,
+  Droplet,
   Loader2,
   Move,
+  Palette,
   PenLine,
   RotateCcw,
-  Sparkles,
+  Scissors,
+  SlidersHorizontal,
+  Square,
+  Type,
   Wand2,
+  X,
 } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import type { AiModelOption } from "@/lib/ai-models";
 import {
@@ -35,7 +43,40 @@ import {
   type TextStyleState,
   type VideoSourceInfo,
 } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { VideoPreview } from "./VideoPreview";
+import { VideoTrimBar } from "./VideoTrimBar";
+
+export type EditorMode = "simple" | "advanced";
+
+export type EditorToolId =
+  | "preset"
+  | "teks"
+  | "filter"
+  | "huruf"
+  | "warna"
+  | "latar"
+  | "posisi"
+  | "potong";
+
+interface ToolItem {
+  id: EditorToolId;
+  label: string;
+  Icon: typeof Palette;
+}
+
+const TOOL_TITLES: Record<EditorToolId, string> = {
+  preset: "Preset",
+  teks: "Teks Quote",
+  filter: "Filter Video",
+  huruf: "Jenis Huruf",
+  warna: "Warna Teks",
+  latar: "Latar Teks",
+  posisi: "Posisi & Ukuran",
+  potong: "Potong Video",
+};
+
+const AUTO_TRIM_DURATIONS = [15, 30, 60, 90] as const;
 
 interface StyleAndQuoteStepProps {
   video: VideoSourceInfo;
@@ -50,10 +91,12 @@ interface StyleAndQuoteStepProps {
   isLoadingModels: boolean;
   style: TextStyleState;
   hasAiPlacement: boolean;
-  isAdjustOpen: boolean;
-  onOpenAdjust: () => void;
-  onCloseAdjust: () => void;
-  onChangeTrimStart: (startSec: number) => void;
+  editorMode: EditorMode;
+  activeTool: EditorToolId | null;
+  trimThumbnails: string[];
+  onSelectTool: (tool: EditorToolId | null) => void;
+  onToggleEditorMode: () => void;
+  onChangeTrimRange: (startSec: number, durationSec: number) => void;
   onSelectPreset: (preset: PresetConfig) => void;
   onChangeQuote: (quote: string) => void;
   onChangeQuoteContext: (ctx: string) => void;
@@ -61,8 +104,6 @@ interface StyleAndQuoteStepProps {
   onGenerateQuotes: () => void;
   onUpdateStyle: (partial: Partial<TextStyleState>) => void;
   onResetAutoPlacement: () => void;
-  onBack: () => void;
-  onNext: () => void;
 }
 
 function formatDuration(sec: number): string {
@@ -85,10 +126,12 @@ export function StyleAndQuoteStep({
   isLoadingModels,
   style,
   hasAiPlacement,
-  isAdjustOpen,
-  onOpenAdjust,
-  onCloseAdjust,
-  onChangeTrimStart,
+  editorMode,
+  activeTool,
+  trimThumbnails,
+  onSelectTool,
+  onToggleEditorMode,
+  onChangeTrimRange,
   onSelectPreset,
   onChangeQuote,
   onChangeQuoteContext,
@@ -96,508 +139,528 @@ export function StyleAndQuoteStep({
   onGenerateQuotes,
   onUpdateStyle,
   onResetAutoPlacement,
-  onBack,
-  onNext,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
-  const isLongVideo = video.duration > MAX_VIDEO_DURATION_SEC;
-  const maxTrimStart = isLongVideo
-    ? Math.max(0, Math.floor(video.duration - MAX_VIDEO_DURATION_SEC))
-    : 0;
+  const totalDuration = Math.max(1, video.duration);
+  const trimEnd = Math.min(totalDuration, video.trimStart + video.clipDuration);
+
+  const tools: ToolItem[] =
+    editorMode === "simple"
+      ? [
+          { id: "preset", label: "Preset", Icon: Palette },
+          { id: "teks", label: "Teks", Icon: Type },
+          { id: "potong", label: "Potong", Icon: Scissors },
+        ]
+      : [
+          { id: "preset", label: "Preset", Icon: Palette },
+          { id: "teks", label: "Teks", Icon: Type },
+          { id: "potong", label: "Potong", Icon: Scissors },
+          { id: "filter", label: "Filter", Icon: Contrast },
+          { id: "huruf", label: "Huruf", Icon: ALargeSmall },
+          { id: "warna", label: "Warna", Icon: Droplet },
+          { id: "latar", label: "Latar", Icon: Square },
+          { id: "posisi", label: "Posisi", Icon: Move },
+        ];
+
+  const handleApplyAutoDuration = (targetSec: number) => {
+    const clampedLen = Math.min(targetSec, totalDuration, MAX_VIDEO_DURATION_SEC);
+    const nextStart =
+      video.trimStart + clampedLen <= totalDuration
+        ? video.trimStart
+        : Math.max(0, totalDuration - clampedLen);
+    onChangeTrimRange(nextStart, clampedLen);
+  };
+
+  const handleToolClick = (id: EditorToolId) => {
+    if (activeTool === id) {
+      onSelectTool(null);
+    } else {
+      onSelectTool(id);
+    }
+  };
 
   return (
-    <section className="flex flex-col gap-5 pb-6">
-      {/* Compact Video Preview with "Sesuaikan" trigger or Drag mode */}
-      <VideoPreview
-        video={video}
-        quote={quote}
-        style={style}
-        compact
-        interactiveDrag={isAdjustOpen}
-        onChangePosition={(x, y) => onUpdateStyle({ x, y })}
-        onOpenAdjust={onOpenAdjust}
-      />
+    <section
+      aria-label="Editor video"
+      className="flex h-full min-h-0 w-full flex-col"
+    >
+      {/* Video Preview Stage (auto-resizes smoothly when bottom panel opens/closes) */}
+      <div className="flex min-h-0 flex-1 flex-col px-4 pb-2 pt-3">
+        <VideoPreview
+          video={video}
+          quote={quote}
+          style={style}
+          fillHeight
+          interactiveDrag={activeTool === "posisi"}
+          onChangePosition={(x, y) => onUpdateStyle({ x, y })}
+        />
+      </div>
 
-      {isLongVideo && !isAdjustOpen && (
-        <Alert variant="warning" className="space-y-3">
-          <div>
-            <AlertTitle>
-              Durasi video {formatDuration(video.duration)} (maksimal 90 detik)
-            </AlertTitle>
-            <AlertDescription>
-              Geser pengatur di bawah untuk memilih titik mulai potongan 90
-              detik.
-            </AlertDescription>
-          </div>
-
-          <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between text-xs font-medium text-foreground">
-              <span>Mulai: {formatDuration(video.trimStart)}</span>
-              <span>
-                Selesai: {formatDuration(video.trimStart + video.clipDuration)}
+      {/* Bottom Fixed-Height Dock: Detail Panel covers Icon Menu when open */}
+      <div className="h-[212px] shrink-0 border-t border-border bg-card">
+        {activeTool ? (
+          <div className="flex h-full flex-col bg-card">
+            {/* Compact Panel Header */}
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-4">
+              <span className="text-xs font-semibold text-foreground">
+                {TOOL_TITLES[activeTool]}
               </span>
-            </div>
-            <Slider
-              aria-label="Titik mulai potongan video"
-              min={0}
-              max={maxTrimStart}
-              step={1}
-              value={[Math.round(video.trimStart)]}
-              onValueChange={([val]) => {
-                if (typeof val === "number") onChangeTrimStart(val);
-              }}
-            />
-          </div>
-        </Alert>
-      )}
-
-      {isAdjustOpen ? (
-        /* === Secondary Manual Adjustment Panel ("Sesuaikan") === */
-        <div className="flex flex-col gap-5 rounded-3xl border border-[#E6A96B]/30 bg-[#16161A] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-[#F6F5F2]">
-                Sesuaikan Tampilan
-              </h2>
-              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#E6A96B]">
-                <Move className="h-3.5 w-3.5" />
-                <span>Geser teks langsung di atas video</span>
-              </p>
-            </div>
-            {hasAiPlacement && (
-              <button
+              <Button
                 type="button"
-                onClick={onResetAutoPlacement}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-[#F6F5F2] active:scale-95"
+                variant="ghost"
+                size="icon"
+                aria-label="Tutup panel"
+                onClick={() => onSelectTool(null)}
+                className="-mr-2 h-7 w-7 text-muted-foreground hover:text-foreground"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Posisi AI</span>
-              </button>
-            )}
-          </div>
-
-          {/* Font Size Slider */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#D6D4CE]">
-              <span>Ukuran Huruf</span>
-              <span className="text-[#E6A96B]">
-                {style.fontSize < 50
-                  ? "Kecil"
-                  : style.fontSize > 66
-                    ? "Besar"
-                    : "Sedang"}
-              </span>
-            </div>
-            <input
-              type="range"
-              min={40}
-              max={82}
-              step={2}
-              value={style.fontSize}
-              onChange={(e) => onUpdateStyle({ fontSize: Number(e.target.value) })}
-              className="rangkai-slider"
-            />
-          </div>
-
-          {/* Text Alignment */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-[#D6D4CE]">
-              Perataan Teks
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: "left", label: "Kiri", Icon: AlignLeft },
-                  { id: "center", label: "Tengah", Icon: AlignCenter },
-                  { id: "right", label: "Kanan", Icon: AlignRight },
-                ] as { id: TextAlignOption; label: string; Icon: typeof AlignLeft }[]
-              ).map(({ id, label, Icon }) => {
-                const active = style.align === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onUpdateStyle({ align: id })}
-                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition ${
-                      active
-                        ? "bg-[#E6A96B] text-[#14100C]"
-                        : "bg-[#202026] text-[#D6D4CE] ring-1 ring-white/10"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Text Backdrop Style */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-[#D6D4CE]">
-              Gaya Latar Teks
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {BACKDROP_OPTIONS.map((opt) => {
-                const active = style.backdrop === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateStyle({ backdrop: opt.id as TextBackdropStyle })
-                    }
-                    className={`flex min-h-[44px] items-center justify-center rounded-xl px-2 text-center text-xs font-semibold transition ${
-                      active
-                        ? "bg-[#E6A96B] text-[#14100C]"
-                        : "bg-[#202026] text-[#D6D4CE] ring-1 ring-white/10"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Text Color Swatches */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-[#D6D4CE]">
-              Warna Teks
-            </span>
-            <div className="grid grid-cols-4 gap-2">
-              {TEXT_COLOR_SWATCHES.map((swatch) => {
-                const active =
-                  style.textColor.toUpperCase() === swatch.value.toUpperCase();
-                return (
-                  <button
-                    key={swatch.value}
-                    type="button"
-                    onClick={() => onUpdateStyle({ textColor: swatch.value })}
-                    className={`flex min-h-[46px] flex-col items-center justify-center gap-1 rounded-xl p-1.5 text-[11px] font-medium transition ${
-                      active
-                        ? "bg-white/15 text-white ring-2 ring-[#E6A96B]"
-                        : "bg-[#202026] text-[#B4B2AC] ring-1 ring-white/10"
-                    }`}
-                  >
-                    <span
-                      className="h-5 w-5 rounded-full ring-1 ring-white/30"
-                      style={{ backgroundColor: swatch.value }}
-                    />
-                    <span className="truncate">{swatch.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Individual Filter Picker */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-[#D6D4CE]">
-              Filter Video
-            </span>
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-              {FILTER_LIST.map((flt) => {
-                const active = style.filterId === flt.id;
-                return (
-                  <button
-                    key={flt.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateStyle({
-                        filterId: flt.id as FilterId,
-                        presetId: "custom",
-                      })
-                    }
-                    className={`flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition ${
-                      active
-                        ? "bg-[#E6A96B] text-[#14100C]"
-                        : "bg-[#202026] text-[#D6D4CE] ring-1 ring-white/10"
-                    }`}
-                  >
-                    <span
-                      className="h-3.5 w-3.5 rounded-full ring-1 ring-white/30"
-                      style={{ background: flt.swatch }}
-                    />
-                    <span>{flt.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Individual Font Picker */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-[#D6D4CE]">
-              Jenis Huruf
-            </span>
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-              {FONT_LIST.map((font) => {
-                const active = style.fontId === font.id;
-                return (
-                  <button
-                    key={font.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateStyle({
-                        fontId: font.id as FontId,
-                        presetId: "custom",
-                      })
-                    }
-                    className={`flex min-h-[48px] shrink-0 flex-col items-start justify-center rounded-xl px-3.5 py-2 text-left transition ${
-                      active
-                        ? "bg-[#E6A96B] text-[#14100C]"
-                        : "bg-[#202026] text-[#F6F5F2] ring-1 ring-white/10"
-                    }`}
-                  >
-                    <span
-                      className="text-sm leading-tight"
-                      style={{
-                        fontFamily: font.fontFamily,
-                        fontWeight: font.weight,
-                      }}
-                    >
-                      {font.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onCloseAdjust}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#E6A96B] text-base font-bold text-[#14100C] active:scale-[0.98]"
-          >
-            <Check className="h-5 w-5" />
-            <span>Selesai Menyesuaikan</span>
-          </button>
-        </div>
-      ) : (
-        /* === Main Simple Controls: Presets + Quote === */
-        <>
-          {/* 1-Click Presets */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#F6F5F2]">
-                Pilih Gaya Video
-              </h2>
-              <span className="text-xs text-[#8C8A84]">1 klik langsung jadi</span>
+                <X aria-hidden="true" />
+              </Button>
             </div>
 
-            <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1">
-              {PRESETS.map((preset) => {
-                const isActive = style.presetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => onSelectPreset(preset)}
-                    className={`flex w-[132px] shrink-0 flex-col gap-2 rounded-2xl p-2.5 text-left transition active:scale-[0.97] ${
-                      isActive
-                        ? "bg-[#26211B] ring-2 ring-[#E6A96B]"
-                        : "bg-[#16161A] ring-1 ring-white/10"
-                    }`}
-                  >
-                    <div
-                      className="relative h-12 w-full rounded-xl ring-1 ring-white/10"
-                      style={{ background: preset.accentSwatch }}
-                    >
-                      {isActive && (
-                        <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#E6A96B] text-[#14100C]">
-                          <Check className="h-3.5 w-3.5 stroke-[3]" />
-                        </span>
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-[#F6F5F2]">
-                        {preset.name}
-                      </p>
-                      <p className="mt-0.5 line-clamp-1 text-[11px] text-[#9E9C96]">
-                        {preset.description}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Quote Section */}
-          <div className="space-y-3 rounded-3xl border border-white/10 bg-[#16161A] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#F6F5F2]">
-                Kata-kata Quote
-              </h2>
-
-              <div className="flex rounded-xl bg-[#0C0C0E] p-1 ring-1 ring-white/10">
-                <button
-                  type="button"
-                  onClick={() => setQuoteMode("ai")}
-                  className={`flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                    quoteMode === "ai"
-                      ? "bg-[#E6A96B] text-[#14100C]"
-                      : "text-[#B4B2AC]"
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Bantuan AI</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuoteMode("manual")}
-                  className={`flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                    quoteMode === "manual"
-                      ? "bg-[#E6A96B] text-[#14100C]"
-                      : "text-[#B4B2AC]"
-                  }`}
-                >
-                  <PenLine className="h-3.5 w-3.5" />
-                  <span>Tulis Sendiri</span>
-                </button>
-              </div>
-            </div>
-
-            {quoteMode === "ai" ? (
-              <div className="space-y-3">
-                <input
-                  type="text"
-                  value={quoteContext}
-                  onChange={(e) => onChangeQuoteContext(e.target.value)}
-                  placeholder="Ceritakan singkat isi videonya, misal: minum kopi pagi"
-                  maxLength={200}
-                  className="min-h-[52px] w-full rounded-2xl border border-white/10 bg-[#0C0C0E] px-4 text-sm text-[#F6F5F2] placeholder:text-[#7D7B75] focus:border-[#E6A96B] focus:outline-none"
-                />
-
-                <button
-                  type="button"
-                  disabled={isGeneratingQuotes}
-                  onClick={onGenerateQuotes}
-                  className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#27221B] px-5 text-sm font-bold text-[#F5C68E] ring-1 ring-[#E6A96B]/40 transition active:scale-[0.98] disabled:opacity-60"
-                >
-                  {isGeneratingQuotes ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Sedang merangkai kata...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="h-4 w-4" />
-                      <span>
-                        {aiQuotes.length > 0
-                          ? "Buatkan Pilihan Lain"
-                          : "Buatkan Kata-kata"}
-                      </span>
-                    </>
-                  )}
-                </button>
-
-                <p className="text-center text-[11px] text-[#8C8A84]">
-                  Boleh langsung tekan tombol di atas tanpa menulis cerita — AI
-                  akan melihat suasana video Anda.
-                </p>
-
-                {/* Compact Dynamic Model Selector */}
-                <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#0C0C0E]/80 px-3 py-2 ring-1 ring-white/10">
-                  <label
-                    htmlFor="ai-model-select"
-                    className="shrink-0 text-xs font-medium text-[#9E9C96]"
-                  >
-                    Model AI
-                  </label>
-                  <select
-                    id="ai-model-select"
-                    value={selectedModel}
-                    disabled={isLoadingModels || isGeneratingQuotes}
-                    onChange={(e) => onSelectModel(e.target.value)}
-                    className="min-h-[36px] max-w-[220px] truncate rounded-xl bg-[#1C1C22] px-2.5 text-xs font-semibold text-[#F6F5F2] ring-1 ring-white/10 focus:border-[#E6A96B] focus:outline-none disabled:opacity-60"
-                  >
-                    {aiModels.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {model.name}
-                        {model.id === defaultModel ? " (Default)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {quoteError && (
-                  <p className="rounded-xl bg-red-500/15 px-3.5 py-2.5 text-xs text-red-200 ring-1 ring-red-400/30">
-                    {quoteError}
-                  </p>
-                )}
-
-                {aiQuotes.length > 0 && (
-                  <div className="space-y-2 pt-1">
-                    <p className="text-xs font-semibold text-[#B4B2AC]">
-                      Pilih salah satu kata-kata di bawah:
-                    </p>
-                    {aiQuotes.map((item, idx) => {
-                      const selected = quote === item;
-                      return (
-                        <button
-                          key={`${idx}-${item}`}
-                          type="button"
-                          onClick={() => onChangeQuote(item)}
-                          className={`flex w-full items-start justify-between gap-3 rounded-2xl p-3.5 text-left text-sm leading-relaxed transition active:scale-[0.99] ${
-                            selected
-                              ? "bg-[#E6A96B]/15 text-[#FFF8EC] ring-2 ring-[#E6A96B]"
-                              : "bg-[#202026] text-[#E6E4DE] ring-1 ring-white/10"
-                          }`}
+            {/* Active Panel Body */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              {activeTool === "preset" && (
+                <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
+                  {PRESETS.map((preset) => {
+                    const isActive = style.presetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onSelectPreset(preset)}
+                        className={cn(
+                          "flex w-[112px] shrink-0 flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors",
+                          isActive
+                            ? "border-primary bg-accent"
+                            : "border-border bg-background hover:bg-secondary/60"
+                        )}
+                      >
+                        <div
+                          className="relative h-10 w-full rounded-md border border-white/10"
+                          style={{ background: preset.accentSwatch }}
                         >
-                          <span>{item}</span>
-                          {selected && (
-                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E6A96B] text-[#14100C]">
-                              <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          {isActive && (
+                            <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                              <Check className="size-3 stroke-[3]" aria-hidden="true" />
                             </span>
                           )}
-                        </button>
+                        </div>
+                        <p className="truncate text-xs font-medium text-foreground">
+                          {preset.name}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTool === "teks" && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-background p-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={quoteMode === "ai" ? "default" : "ghost"}
+                      onClick={() => setQuoteMode("ai")}
+                      className="h-8 text-xs"
+                    >
+                      <Wand2 aria-hidden="true" />
+                      <span>Bantuan AI</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={quoteMode === "manual" ? "default" : "ghost"}
+                      onClick={() => setQuoteMode("manual")}
+                      className="h-8 text-xs"
+                    >
+                      <PenLine aria-hidden="true" />
+                      <span>Tulis Sendiri</span>
+                    </Button>
+                  </div>
+
+                  {quoteMode === "ai" ? (
+                    <div className="space-y-2.5">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={quoteContext}
+                          onChange={(e) => onChangeQuoteContext(e.target.value)}
+                          placeholder="Cerita singkat, misal: kopi pagi (opsional)"
+                          maxLength={200}
+                          className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                        />
+                        <Button
+                          type="button"
+                          size="default"
+                          disabled={isGeneratingQuotes}
+                          onClick={onGenerateQuotes}
+                          className="shrink-0"
+                        >
+                          {isGeneratingQuotes ? (
+                            <Loader2 className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Wand2 aria-hidden="true" />
+                          )}
+                          <span>{isGeneratingQuotes ? "Proses" : "Buat"}</span>
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="ai-model-select"
+                          className="shrink-0 text-[11px] text-muted-foreground"
+                        >
+                          Model AI
+                        </label>
+                        <select
+                          id="ai-model-select"
+                          value={selectedModel}
+                          disabled={isLoadingModels || isGeneratingQuotes}
+                          onChange={(e) => onSelectModel(e.target.value)}
+                          className="h-8 max-w-[210px] truncate rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
+                        >
+                          {aiModels.map((model) => (
+                            <option key={model.id} value={model.id}>
+                              {model.name}
+                              {model.id === defaultModel ? " (Default)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {quoteError && (
+                        <Alert variant="destructive" className="p-3">
+                          <AlertDescription>{quoteError}</AlertDescription>
+                        </Alert>
+                      )}
+
+                      {aiQuotes.length > 0 && (
+                        <div className="space-y-1.5">
+                          {aiQuotes.map((item, idx) => {
+                            const selected = quote === item;
+                            return (
+                              <button
+                                key={`${idx}-${item}`}
+                                type="button"
+                                onClick={() => onChangeQuote(item)}
+                                className={cn(
+                                  "flex w-full items-start justify-between gap-2.5 rounded-lg border p-2.5 text-left text-xs leading-relaxed transition-colors",
+                                  selected
+                                    ? "border-primary bg-accent text-foreground"
+                                    : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
+                                )}
+                              >
+                                <span>{item}</span>
+                                {selected && (
+                                  <Check
+                                    className="mt-0.5 size-4 shrink-0 text-primary"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <textarea
+                        rows={3}
+                        value={quote}
+                        onChange={(e) => onChangeQuote(e.target.value)}
+                        placeholder="Tulis kata-kata quote di sini..."
+                        maxLength={160}
+                        className="w-full rounded-md border border-input bg-background p-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                      />
+                      <div className="flex justify-end text-[11px] text-muted-foreground">
+                        {quote.length}/160
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTool === "filter" && (
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
+                  {FILTER_LIST.map((flt) => {
+                    const active = style.filterId === flt.id;
+                    return (
+                      <Button
+                        key={flt.id}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "secondary"}
+                        onClick={() =>
+                          onUpdateStyle({
+                            filterId: flt.id as FilterId,
+                            presetId: "custom",
+                          })
+                        }
+                        className="shrink-0"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 rounded-full border border-white/30"
+                          style={{ background: flt.swatch }}
+                        />
+                        <span>{flt.name}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTool === "huruf" && (
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
+                  {FONT_LIST.map((font) => {
+                    const active = style.fontId === font.id;
+                    return (
+                      <Button
+                        key={font.id}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "secondary"}
+                        onClick={() =>
+                          onUpdateStyle({
+                            fontId: font.id as FontId,
+                            presetId: "custom",
+                          })
+                        }
+                        className="shrink-0"
+                      >
+                        <span
+                          style={{
+                            fontFamily: font.fontFamily,
+                            fontWeight: font.weight,
+                          }}
+                        >
+                          {font.label}
+                        </span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTool === "warna" && (
+                <div className="grid grid-cols-4 gap-2">
+                  {TEXT_COLOR_SWATCHES.map((swatch) => {
+                    const active =
+                      style.textColor.toUpperCase() ===
+                      swatch.value.toUpperCase();
+                    return (
+                      <button
+                        key={swatch.value}
+                        type="button"
+                        onClick={() => onUpdateStyle({ textColor: swatch.value })}
+                        className={cn(
+                          "flex flex-col items-center justify-center gap-1.5 rounded-lg border py-2 text-[11px] font-medium transition-colors",
+                          active
+                            ? "border-primary bg-accent text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:bg-secondary/60"
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-5 w-5 rounded-full border border-white/30"
+                          style={{ backgroundColor: swatch.value }}
+                        />
+                        <span className="truncate">{swatch.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTool === "latar" && (
+                <div className="grid grid-cols-3 gap-2">
+                  {BACKDROP_OPTIONS.map((opt) => {
+                    const active = style.backdrop === opt.id;
+                    return (
+                      <Button
+                        key={opt.id}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "secondary"}
+                        onClick={() =>
+                          onUpdateStyle({
+                            backdrop: opt.id as TextBackdropStyle,
+                          })
+                        }
+                        className="w-full"
+                      >
+                        {opt.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTool === "posisi" && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Geser teks langsung di atas video.
+                    </p>
+                    {hasAiPlacement && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={onResetAutoPlacement}
+                        className="h-7 shrink-0 text-xs"
+                      >
+                        <RotateCcw aria-hidden="true" />
+                        <span>Posisi AI</span>
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>Ukuran Huruf</span>
+                      <span className="font-medium text-foreground">
+                        {style.fontSize < 50
+                          ? "Kecil"
+                          : style.fontSize > 66
+                            ? "Besar"
+                            : "Sedang"}
+                      </span>
+                    </div>
+                    <Slider
+                      aria-label="Ukuran huruf"
+                      min={40}
+                      max={82}
+                      step={2}
+                      value={[style.fontSize]}
+                      onValueChange={([val]) => {
+                        if (typeof val === "number") {
+                          onUpdateStyle({ fontSize: val });
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: "left", label: "Kiri", Icon: AlignLeft },
+                        { id: "center", label: "Tengah", Icon: AlignCenter },
+                        { id: "right", label: "Kanan", Icon: AlignRight },
+                      ] as {
+                        id: TextAlignOption;
+                        label: string;
+                        Icon: typeof AlignLeft;
+                      }[]
+                    ).map(({ id, label, Icon }) => (
+                      <Button
+                        key={id}
+                        type="button"
+                        size="sm"
+                        variant={style.align === id ? "default" : "secondary"}
+                        onClick={() => onUpdateStyle({ align: id })}
+                        className="w-full"
+                      >
+                        <Icon aria-hidden="true" />
+                        <span>{label}</span>
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeTool === "potong" && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="tabular-nums text-muted-foreground">
+                      {formatDuration(video.trimStart)} - {formatDuration(trimEnd)}
+                    </span>
+                    <Badge variant="secondary" className="tabular-nums">
+                      Durasi {Math.round(video.clipDuration)}d
+                    </Badge>
+                  </div>
+
+                  <VideoTrimBar
+                    totalDuration={totalDuration}
+                    trimStart={video.trimStart}
+                    clipDuration={video.clipDuration}
+                    thumbnails={trimThumbnails}
+                    onChangeRange={onChangeTrimRange}
+                  />
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {AUTO_TRIM_DURATIONS.map((sec) => {
+                      const disabled = totalDuration < sec;
+                      const isActive =
+                        !disabled && Math.round(video.clipDuration) === sec;
+                      return (
+                        <Button
+                          key={sec}
+                          type="button"
+                          size="sm"
+                          variant={isActive ? "default" : "secondary"}
+                          disabled={disabled}
+                          onClick={() => handleApplyAutoDuration(sec)}
+                          className="w-full tabular-nums"
+                        >
+                          {sec}d
+                        </Button>
                       );
                     })}
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <textarea
-                  rows={3}
-                  value={quote}
-                  onChange={(e) => onChangeQuote(e.target.value)}
-                  placeholder="Tulis kata-kata quote Anda di sini..."
-                  maxLength={160}
-                  className="w-full rounded-2xl border border-white/10 bg-[#0C0C0E] p-3.5 text-sm leading-relaxed text-[#F6F5F2] placeholder:text-[#7D7B75] focus:border-[#E6A96B] focus:outline-none"
-                />
-                <div className="flex justify-between text-[11px] text-[#8C8A84]">
-                  <span>Teks langsung tampil di video</span>
-                  <span>{quote.length}/160</span>
                 </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-full flex-col justify-between bg-background">
+            <div className="flex flex-1 items-center justify-center px-4 text-center">
+              <p className="text-xs text-muted-foreground">
+                Pilih menu di bawah untuk mulai mengedit video.
+              </p>
+            </div>
+
+            {/* CapCut-style Scrollable Bottom Icon Menu + Mode Switcher */}
+            <nav
+              aria-label="Menu edit video"
+              className="flex shrink-0 items-center border-t border-border bg-background px-2 py-2"
+            >
+              <div className="no-scrollbar flex flex-1 items-center gap-1 overflow-x-auto">
+                {tools.map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleToolClick(id)}
+                    className="flex min-h-12 min-w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground active:bg-secondary"
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
 
-          {/* Bottom Step Navigation */}
-          <div className="grid grid-cols-[auto_1fr] gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex min-h-[56px] items-center justify-center gap-1.5 rounded-2xl bg-[#1E1E24] px-4 text-sm font-semibold text-[#E6E4DE] ring-1 ring-white/10 active:scale-[0.98]"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Kembali</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onNext}
-              className="flex min-h-[56px] items-center justify-center gap-2 rounded-2xl bg-[#E6A96B] px-5 text-base font-bold text-[#14100C] shadow-lg shadow-[#E6A96B]/15 active:scale-[0.98]"
-            >
-              <span>Lanjut: Simpan</span>
-              <ArrowRight className="h-5 w-5" />
-            </button>
+              <div className="ml-1.5 shrink-0 border-l border-border pl-1.5">
+                <button
+                  type="button"
+                  aria-pressed={editorMode === "advanced"}
+                  onClick={onToggleEditorMode}
+                  className={cn(
+                    "flex min-h-12 min-w-[64px] flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    editorMode === "advanced"
+                      ? "bg-accent text-primary"
+                      : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                  )}
+                >
+                  <SlidersHorizontal className="size-4" aria-hidden="true" />
+                  <span>{editorMode === "simple" ? "Advanced" : "Simple"}</span>
+                </button>
+              </div>
+            </nav>
           </div>
-        </>
-      )}
+        )}
+      </div>
     </section>
   );
 }

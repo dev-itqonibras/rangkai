@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
+import {
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { FILTER_OPTIONS, FONT_OPTIONS } from "@/lib/presets";
 import type { TextStyleState, VideoSourceInfo } from "@/lib/types";
 import { TEXT_BOX_WIDTH_RATIO } from "@/lib/video/canvas-renderer";
@@ -12,8 +20,7 @@ interface VideoPreviewProps {
   style: TextStyleState;
   interactiveDrag?: boolean;
   onChangePosition?: (x: number, y: number) => void;
-  onOpenAdjust?: () => void;
-  compact?: boolean;
+  fillHeight?: boolean;
 }
 
 function isDarkHex(hex: string): boolean {
@@ -25,26 +32,42 @@ function isDarkHex(hex: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.45;
 }
 
+function formatTime(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins}:${rem.toString().padStart(2, "0")}`;
+}
+
 export function VideoPreview({
   video,
   quote,
   style,
   interactiveDrag = false,
   onChangePosition,
-  onOpenAdjust,
-  compact = false,
+  fillHeight = false,
 }: VideoPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const fullscreenStageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [containerWidth, setContainerWidth] = useState(260);
+  const fullscreenVideoRef = useRef<HTMLVideoElement>(null);
+  const scrubberRef = useRef<HTMLDivElement>(null);
+  const fullscreenScrubberRef = useRef<HTMLDivElement>(null);
+
+  const [containerWidth, setContainerWidth] = useState(240);
+  const [fullscreenWidth, setFullscreenWidth] = useState(360);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
-  const [isDragging, setIsDragging] = useState(false);
+  const [isDraggingText, setIsDraggingText] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [currentOffset, setCurrentOffset] = useState(0);
 
   const filterOption = FILTER_OPTIONS[style.filterId] ?? FILTER_OPTIONS.original;
   const fontOption = FONT_OPTIONS[style.fontId];
+  const clipDuration = Math.max(0.1, video.clipDuration);
 
-  // Track container width so font size matches 1080x1920 Canvas 1:1
+  // Measure normal preview container width for 1:1 font scaling
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -59,39 +82,105 @@ export function VideoPreview({
     return () => observer.disconnect();
   }, []);
 
-  // Keep video playback within [trimStart, trimStart + clipDuration]
+  // Measure fullscreen stage width when open
   useEffect(() => {
-    const vid = videoRef.current;
+    if (!isFullscreen) return;
+    const el = fullscreenStageRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0) setFullscreenWidth(rect.width);
+    };
+    updateWidth();
+
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isFullscreen]);
+
+  // Close fullscreen on Escape
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
+
+  // Sync normal vs fullscreen video playback
+  useEffect(() => {
+    const activeVid = isFullscreen ? fullscreenVideoRef.current : videoRef.current;
+    const inactiveVid = isFullscreen ? videoRef.current : fullscreenVideoRef.current;
+
+    if (inactiveVid && !inactiveVid.paused) {
+      inactiveVid.pause();
+    }
+
+    if (!activeVid) return;
+
+    const targetTime = video.trimStart + currentOffset;
+    if (Math.abs(activeVid.currentTime - targetTime) > 0.15) {
+      activeVid.currentTime = targetTime;
+    }
+    activeVid.muted = isMuted;
+
+    if (isPlaying && !isScrubbing) {
+      activeVid.play().catch(() => setIsPlaying(false));
+    } else {
+      activeVid.pause();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFullscreen]);
+
+  // Keep active video looping inside [trimStart, trimStart + clipDuration] & track time
+  useEffect(() => {
+    const vid = isFullscreen ? fullscreenVideoRef.current : videoRef.current;
     if (!vid) return;
 
     const handleTimeUpdate = () => {
-      const end = video.trimStart + video.clipDuration;
+      if (isScrubbing) return;
+      const end = video.trimStart + clipDuration;
       if (vid.currentTime < video.trimStart || vid.currentTime >= end - 0.08) {
         vid.currentTime = video.trimStart;
+        setCurrentOffset(0);
+      } else {
+        setCurrentOffset(Math.max(0, vid.currentTime - video.trimStart));
       }
     };
 
     const handleLoaded = () => {
-      vid.currentTime = video.trimStart;
-      vid.play().catch(() => setIsPlaying(false));
+      vid.currentTime = video.trimStart + currentOffset;
+      vid.muted = isMuted;
+      if (isPlaying) {
+        vid.play().catch(() => setIsPlaying(false));
+      }
     };
 
     vid.addEventListener("timeupdate", handleTimeUpdate);
     vid.addEventListener("loadeddata", handleLoaded);
 
-    if (vid.readyState >= 2) {
-      vid.currentTime = video.trimStart;
-      vid.play().catch(() => setIsPlaying(false));
+    if (vid.readyState >= 2 && !isScrubbing) {
+      const end = video.trimStart + clipDuration;
+      if (vid.currentTime < video.trimStart || vid.currentTime >= end) {
+        vid.currentTime = video.trimStart;
+      }
     }
 
     return () => {
       vid.removeEventListener("timeupdate", handleTimeUpdate);
       vid.removeEventListener("loadeddata", handleLoaded);
     };
-  }, [video.objectUrl, video.trimStart, video.clipDuration]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video.objectUrl, video.trimStart, clipDuration, isFullscreen, isScrubbing]);
+
+  const getActiveVideo = () =>
+    isFullscreen ? fullscreenVideoRef.current : videoRef.current;
 
   const togglePlay = () => {
-    const vid = videoRef.current;
+    const vid = getActiveVideo();
     if (!vid) return;
     if (vid.paused) {
       vid.play().then(() => setIsPlaying(true)).catch(() => undefined);
@@ -102,12 +191,57 @@ export function VideoPreview({
   };
 
   const toggleMute = () => {
-    const vid = videoRef.current;
-    if (!vid) return;
     const next = !isMuted;
-    vid.muted = next;
     setIsMuted(next);
+    if (videoRef.current) videoRef.current.muted = next;
+    if (fullscreenVideoRef.current) fullscreenVideoRef.current.muted = next;
   };
+
+  const seekToRatio = (ratio: number) => {
+    const clamped = Math.min(1, Math.max(0, ratio));
+    const nextOffset = clamped * clipDuration;
+    setCurrentOffset(nextOffset);
+    const vid = getActiveVideo();
+    if (vid) {
+      vid.currentTime = video.trimStart + nextOffset;
+    }
+  };
+
+  const makeScrubberHandlers = (
+    ref: React.RefObject<HTMLDivElement | null>
+  ) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      const el = ref.current;
+      if (!el) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setIsScrubbing(true);
+      const vid = getActiveVideo();
+      if (vid && !vid.paused) vid.pause();
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0) {
+        seekToRatio((e.clientX - rect.left) / rect.width);
+      }
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isScrubbing) return;
+      const el = ref.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0) {
+        seekToRatio((e.clientX - rect.left) / rect.width);
+      }
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isScrubbing) return;
+      e.currentTarget.releasePointerCapture(e.pointerId);
+      setIsScrubbing(false);
+      const vid = getActiveVideo();
+      if (vid && isPlaying) {
+        vid.play().catch(() => undefined);
+      }
+    },
+  });
 
   const updatePointerCoords = (clientX: number, clientY: number) => {
     if (!containerRef.current || !onChangePosition) return;
@@ -117,178 +251,327 @@ export function VideoPreview({
     const rawX = ((clientX - rect.left) / rect.width) * 100;
     const rawY = ((clientY - rect.top) / rect.height) * 100;
 
-    // Keep text comfortably inside frame
     const clampedX = Math.round(Math.min(72, Math.max(28, rawX)));
     const clampedY = Math.round(Math.min(86, Math.max(12, rawY)));
     onChangePosition(clampedX, clampedY);
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleTextPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactiveDrag || !onChangePosition) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    setIsDragging(true);
+    setIsDraggingText(true);
     updatePointerCoords(e.clientX, e.clientY);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || !interactiveDrag) return;
+  const handleTextPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingText || !interactiveDrag) return;
     e.preventDefault();
     updatePointerCoords(e.clientX, e.clientY);
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging) return;
+  const handleTextPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingText) return;
     e.currentTarget.releasePointerCapture(e.pointerId);
-    setIsDragging(false);
+    setIsDraggingText(false);
   };
 
-  const scaleRatio = containerWidth / 1080;
-  const computedFontSize = Math.max(
-    11,
-    Math.round(style.fontSize * fontOption.scaleFactor * scaleRatio * 10) / 10
-  );
   const darkText = isDarkHex(style.textColor);
+  const progressPercent = Math.min(100, Math.max(0, (currentOffset / clipDuration) * 100));
 
-  return (
-    <div className="flex w-full justify-center">
+  const renderQuoteOverlay = (stageWidth: number, allowDrag: boolean) => {
+    if (quote.trim().length === 0) return null;
+    const scaleRatio = stageWidth / 1080;
+    const computedFontSize = Math.max(
+      11,
+      Math.round(style.fontSize * fontOption.scaleFactor * scaleRatio * 10) / 10
+    );
+
+    return (
       <div
-        ref={containerRef}
-        className={`relative aspect-[9/16] overflow-hidden rounded-2xl bg-black shadow-2xl ring-1 ring-white/15 ${
-          compact ? "w-[200px] sm:w-[225px]" : "w-[240px] sm:w-[270px]"
+        onPointerDown={allowDrag ? handleTextPointerDown : undefined}
+        onPointerMove={allowDrag ? handleTextPointerMove : undefined}
+        onPointerUp={allowDrag ? handleTextPointerUp : undefined}
+        onPointerCancel={allowDrag ? handleTextPointerUp : undefined}
+        className={`absolute select-none transition-shadow ${
+          allowDrag
+            ? "cursor-grab touch-none ring-2 ring-primary/85 active:cursor-grabbing"
+            : "pointer-events-none"
         }`}
+        style={{
+          left: `${style.x}%`,
+          top: `${style.y}%`,
+          transform: "translate(-50%, -50%)",
+          width: `${TEXT_BOX_WIDTH_RATIO * 100}%`,
+          textAlign: style.align,
+        }}
       >
-        <video
-          ref={videoRef}
-          src={video.objectUrl}
-          muted={isMuted}
-          playsInline
-          loop
-          onClick={interactiveDrag ? undefined : togglePlay}
-          className="h-full w-full object-cover"
+        <div
+          className="inline-block max-w-full whitespace-pre-wrap break-words"
           style={{
-            filter: filterOption.cssFilter === "none" ? undefined : filterOption.cssFilter,
+            fontFamily: fontOption.fontFamily,
+            fontWeight: fontOption.weight,
+            fontSize: `${computedFontSize}px`,
+            lineHeight: fontOption.lineHeight,
+            color: style.textColor,
+            textShadow:
+              style.backdrop === "shadow"
+                ? darkText
+                  ? "0 1px 6px rgba(255,255,255,0.7)"
+                  : "0 2px 8px rgba(0,0,0,0.8)"
+                : "none",
+            backgroundColor:
+              style.backdrop === "soft-box"
+                ? darkText
+                  ? "rgba(255, 255, 255, 0.72)"
+                  : "rgba(10, 10, 14, 0.48)"
+                : "transparent",
+            padding:
+              style.backdrop === "soft-box"
+                ? `${Math.max(4, Math.round(20 * scaleRatio))}px ${Math.max(6, Math.round(28 * scaleRatio))}px`
+                : "2px 4px",
+            borderRadius:
+              style.backdrop === "soft-box"
+                ? `${Math.max(6, Math.round(24 * scaleRatio))}px`
+                : undefined,
           }}
-        />
-
-        {/* Color wash overlay matching Canvas renderer */}
-        {filterOption.overlayColor && (
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{ backgroundColor: filterOption.overlayColor }}
-          />
-        )}
-
-        {/* Vignette overlay matching Canvas renderer */}
-        {filterOption.vignette && filterOption.vignette > 0 ? (
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 35%, rgba(0,0,0,${filterOption.vignette}) 100%)`,
-            }}
-          />
-        ) : null}
-
-        {/* Subtle Reels safe-zone guide shown only while adjusting */}
-        {interactiveDrag && (
-          <>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-amber-300/50 bg-black/25">
-              <span className="absolute bottom-1.5 left-2 text-[10px] font-medium text-amber-200/80">
-                Area caption Reels
-              </span>
-            </div>
-            <div className="pointer-events-none absolute right-0 top-0 bottom-[20%] w-[15%] border-l border-dashed border-amber-300/50 bg-black/20" />
-          </>
-        )}
-
-        {/* Live Quote Overlay */}
-        {quote.trim().length > 0 && (
-          <div
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className={`absolute select-none transition-shadow ${
-              interactiveDrag
-                ? "cursor-grab touch-none rounded-xl ring-2 ring-[#E6A96B]/85 active:cursor-grabbing"
-                : "pointer-events-none"
-            }`}
-            style={{
-              left: `${style.x}%`,
-              top: `${style.y}%`,
-              transform: "translate(-50%, -50%)",
-              width: `${TEXT_BOX_WIDTH_RATIO * 100}%`,
-              textAlign: style.align,
-            }}
-          >
-            <div
-              className="inline-block max-w-full whitespace-pre-wrap break-words"
-              style={{
-                fontFamily: fontOption.fontFamily,
-                fontWeight: fontOption.weight,
-                fontSize: `${computedFontSize}px`,
-                lineHeight: fontOption.lineHeight,
-                color: style.textColor,
-                textShadow:
-                  style.backdrop === "shadow"
-                    ? darkText
-                      ? "0 1px 6px rgba(255,255,255,0.7)"
-                      : "0 2px 8px rgba(0,0,0,0.8)"
-                    : "none",
-                backgroundColor:
-                  style.backdrop === "soft-box"
-                    ? darkText
-                      ? "rgba(255, 255, 255, 0.72)"
-                      : "rgba(10, 10, 14, 0.48)"
-                    : "transparent",
-                padding:
-                  style.backdrop === "soft-box"
-                    ? `${Math.max(4, Math.round(20 * scaleRatio))}px ${Math.max(6, Math.round(28 * scaleRatio))}px`
-                    : "2px 4px",
-                borderRadius:
-                  style.backdrop === "soft-box"
-                    ? `${Math.max(6, Math.round(24 * scaleRatio))}px`
-                    : undefined,
-              }}
-            >
-              {quote}
-            </div>
-          </div>
-        )}
-
-        {/* Top-right Secondary "Sesuaikan" Button */}
-        {onOpenAdjust && !interactiveDrag && (
-          <button
-            type="button"
-            onClick={onOpenAdjust}
-            className="absolute right-2.5 top-2.5 z-10 flex min-h-[36px] items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md ring-1 ring-white/20 active:scale-95"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#E6A96B]" />
-            <span>Sesuaikan</span>
-          </button>
-        )}
-
-        {/* Bottom-left Play & Mute Controls */}
-        <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={togglePlay}
-            aria-label={isPlaying ? "Jeda video" : "Putar video"}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md ring-1 ring-white/15"
-          >
-            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={isMuted ? "Nyalakan suara" : "Matikan suara"}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md ring-1 ring-white/15"
-          >
-            {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          </button>
+        >
+          {quote}
         </div>
       </div>
-    </div>
+    );
+  };
+
+  const renderScrubberAndControls = (
+    scrubberTargetRef: React.RefObject<HTMLDivElement | null>,
+    inFullscreen: boolean
+  ) => {
+    const handlers = makeScrubberHandlers(scrubberTargetRef);
+    return (
+      <div className="flex w-full flex-col gap-1.5">
+        {/* CapCut-style thin line scrubber */}
+        <div
+          ref={scrubberTargetRef}
+          role="slider"
+          tabIndex={0}
+          aria-label="Geser waktu video"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(clipDuration)}
+          aria-valuenow={Math.round(currentOffset)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight") {
+              e.preventDefault();
+              seekToRatio((currentOffset + 1) / clipDuration);
+            } else if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              seekToRatio((currentOffset - 1) / clipDuration);
+            }
+          }}
+          {...handlers}
+          className="group relative flex w-full cursor-pointer touch-none items-center py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <div className="relative h-[3px] w-full bg-white/20">
+            <div
+              className="absolute inset-y-0 left-0 bg-primary"
+              style={{ width: `${progressPercent}%` }}
+            />
+            <div
+              className="absolute top-1/2 h-3 w-[2px] -translate-x-1/2 -translate-y-1/2 bg-foreground transition-transform group-active:scale-y-125"
+              style={{ left: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Playback Controls: Pause + Mute Button Group (left) & Fullscreen (right) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div
+              role="group"
+              aria-label="Kontrol pemutaran video"
+              className="inline-flex items-center overflow-hidden rounded-md border border-border bg-secondary divide-x divide-border"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={isPlaying ? "Jeda video" : "Putar video"}
+                onClick={togglePlay}
+                className="h-8 w-9 rounded-none text-foreground hover:bg-accent"
+              >
+                {isPlaying ? (
+                  <Pause aria-hidden="true" />
+                ) : (
+                  <Play aria-hidden="true" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={isMuted ? "Nyalakan suara" : "Matikan suara"}
+                onClick={toggleMute}
+                className="h-8 w-9 rounded-none text-foreground hover:bg-accent"
+              >
+                {isMuted ? (
+                  <VolumeX aria-hidden="true" />
+                ) : (
+                  <Volume2 aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+
+            <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+              {formatTime(currentOffset)} / {formatTime(clipDuration)}
+            </span>
+          </div>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={inFullscreen ? "Keluar layar penuh" : "Layar penuh"}
+            onClick={() => setIsFullscreen(!inFullscreen)}
+            className="h-8 w-9 border border-border"
+          >
+            {inFullscreen ? (
+              <Minimize2 aria-hidden="true" />
+            ) : (
+              <Maximize2 aria-hidden="true" />
+            )}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <div
+        className={`flex w-full flex-col items-center gap-2 ${
+          fillHeight ? "h-full min-h-0" : ""
+        }`}
+      >
+        <div
+          className={
+            fillHeight
+              ? "flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
+              : "w-[250px] sm:w-[270px]"
+          }
+        >
+          {/* Square-cornered 9:16 video stage */}
+          <div
+            ref={containerRef}
+            className={`relative aspect-[9/16] overflow-hidden rounded-none border border-border bg-black ${
+              fillHeight ? "h-full max-h-full max-w-full" : "w-full"
+            }`}
+          >
+            <video
+              ref={videoRef}
+              src={video.objectUrl}
+              muted={isMuted}
+              playsInline
+              loop
+              onClick={interactiveDrag ? undefined : togglePlay}
+              className="h-full w-full object-cover"
+              style={{
+                filter:
+                  filterOption.cssFilter === "none"
+                    ? undefined
+                    : filterOption.cssFilter,
+              }}
+            />
+
+            {filterOption.overlayColor && (
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{ backgroundColor: filterOption.overlayColor }}
+              />
+            )}
+
+            {filterOption.vignette && filterOption.vignette > 0 ? (
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background: `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 35%, rgba(0,0,0,${filterOption.vignette}) 100%)`,
+                }}
+              />
+            ) : null}
+
+            {interactiveDrag && (
+              <>
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-amber-300/50 bg-black/25">
+                  <span className="absolute bottom-1.5 left-2 text-[10px] font-medium text-amber-200/80">
+                    Area caption Reels
+                  </span>
+                </div>
+                <div className="pointer-events-none absolute right-0 top-0 bottom-[20%] w-[15%] border-l border-dashed border-amber-300/50 bg-black/20" />
+              </>
+            )}
+
+            {renderQuoteOverlay(containerWidth, interactiveDrag)}
+          </div>
+        </div>
+
+        <div className="w-full shrink-0">
+          {renderScrubberAndControls(scrubberRef, false)}
+        </div>
+      </div>
+
+      {/* Fullscreen Video Preview Modal */}
+      {isFullscreen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview video layar penuh"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-black px-4 py-4"
+        >
+          <div className="flex w-full max-w-md flex-1 items-center justify-center overflow-hidden">
+            <div
+              ref={fullscreenStageRef}
+              className="relative aspect-[9/16] h-full max-h-[calc(100dvh-108px)] max-w-full overflow-hidden rounded-none bg-black"
+            >
+              <video
+                ref={fullscreenVideoRef}
+                src={video.objectUrl}
+                muted={isMuted}
+                playsInline
+                loop
+                onClick={togglePlay}
+                className="h-full w-full object-cover"
+                style={{
+                  filter:
+                    filterOption.cssFilter === "none"
+                      ? undefined
+                      : filterOption.cssFilter,
+                }}
+              />
+
+              {filterOption.overlayColor && (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{ backgroundColor: filterOption.overlayColor }}
+                />
+              )}
+
+              {filterOption.vignette && filterOption.vignette > 0 ? (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 35%, rgba(0,0,0,${filterOption.vignette}) 100%)`,
+                  }}
+                />
+              ) : null}
+
+              {renderQuoteOverlay(fullscreenWidth, false)}
+            </div>
+          </div>
+
+          <div className="w-full max-w-md pt-3">
+            {renderScrubberAndControls(fullscreenScrubberRef, true)}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

@@ -2,6 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DEFAULT_GROQ_MODEL,
   FALLBACK_AI_MODELS,
   type AiModelOption,
@@ -18,12 +28,17 @@ import {
 } from "@/lib/types";
 import { exportVideoWithOverlay } from "@/lib/video/export-engine";
 import {
+  extractTimelineThumbnails,
   extractVideoFrames,
   readVideoMetadata,
 } from "@/lib/video/frame-extractor";
 import { ExportStep } from "./ExportStep";
 import { StepHeader, type EditorStep } from "./StepHeader";
-import { StyleAndQuoteStep } from "./StyleAndQuoteStep";
+import {
+  StyleAndQuoteStep,
+  type EditorMode,
+  type EditorToolId,
+} from "./StyleAndQuoteStep";
 import { VideoUploadStep } from "./VideoUploadStep";
 
 const INITIAL_PRESET = PRESETS[0];
@@ -42,13 +57,16 @@ const DEFAULT_STYLE: TextStyleState = {
 
 export function RangkaiStudio() {
   const [step, setStep] = useState<EditorStep>(1);
-  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
+  const [activeTool, setActiveTool] = useState<EditorToolId | null>(null);
+  const [editorMode, setEditorMode] = useState<EditorMode>("simple");
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // Video & extracted vision frames
   const [video, setVideo] = useState<VideoSourceInfo | null>(null);
   const [isLoadingVideo, setIsLoadingVideo] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
+  const [trimThumbnails, setTrimThumbnails] = useState<string[]>([]);
 
   // Quote & AI states
   const [quote, setQuote] = useState("");
@@ -77,6 +95,9 @@ export function RangkaiStudio() {
   const analysisVersionRef = useRef(0);
   const hasVideoRef = useRef(false);
   const isExportingRef = useRef(false);
+  const stepRef = useRef<EditorStep>(1);
+  const activeToolRef = useRef<EditorToolId | null>(null);
+  const skipLeaveConfirmRef = useRef(false);
   const historyDepthRef = useRef(0);
 
   useEffect(() => {
@@ -87,14 +108,31 @@ export function RangkaiStudio() {
     isExportingRef.current = isExporting;
   }, [isExporting]);
 
-  // Sync Android hardware/gesture Back button with stepper & "Sesuaikan" panel
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
+
+  useEffect(() => {
+    activeToolRef.current = activeTool;
+  }, [activeTool]);
+
+  // Load saved editor mode preference (simple | advanced)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("rangkai_editor_mode");
+      if (saved === "simple" || saved === "advanced") {
+        setEditorMode(saved);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Sync Android hardware/gesture Back button with stepper (1 <-> 2 <-> 3)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    window.history.replaceState(
-      { rangkaiStep: 1 as EditorStep, adjustOpen: false, depth: 0 },
-      ""
-    );
+    window.history.replaceState({ rangkaiStep: 1 as EditorStep, depth: 0 }, "");
     historyDepthRef.current = 0;
 
     const handlePopState = (event: PopStateEvent) => {
@@ -102,7 +140,6 @@ export function RangkaiStudio() {
         window.history.pushState(
           {
             rangkaiStep: 3 as EditorStep,
-            adjustOpen: false,
             depth: historyDepthRef.current + 1,
           },
           ""
@@ -112,7 +149,7 @@ export function RangkaiStudio() {
       }
 
       const state = event.state as
-        | { rangkaiStep?: EditorStep; adjustOpen?: boolean; depth?: number }
+        | { rangkaiStep?: EditorStep; depth?: number }
         | null;
 
       const targetStep: EditorStep =
@@ -121,30 +158,54 @@ export function RangkaiStudio() {
             ? state.rangkaiStep
             : 1
           : 1;
-      const targetAdjust = targetStep === 2 && Boolean(state?.adjustOpen);
 
+      // On Step 2 hardware Back: first close open tool panel, or ask leave confirmation
+      if (
+        stepRef.current === 2 &&
+        targetStep === 1 &&
+        !skipLeaveConfirmRef.current
+      ) {
+        const currentDepth =
+          typeof state?.depth === "number" ? state.depth : 0;
+        window.history.pushState(
+          {
+            rangkaiStep: 2 as EditorStep,
+            depth: currentDepth + 1,
+          },
+          ""
+        );
+        historyDepthRef.current = currentDepth + 1;
+
+        if (activeToolRef.current !== null) {
+          setActiveTool(null);
+        } else {
+          setShowLeaveConfirm(true);
+        }
+        return;
+      }
+
+      skipLeaveConfirmRef.current = false;
       historyDepthRef.current =
         typeof state?.depth === "number"
           ? state.depth
           : Math.max(0, historyDepthRef.current - 1);
 
       setStep(targetStep);
-      setIsAdjustOpen(targetAdjust);
+      setActiveTool(null);
     };
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
-  const pushNavState = useCallback((nextStep: EditorStep, nextAdjust: boolean) => {
+  const pushNavState = useCallback((nextStep: EditorStep) => {
     setStep(nextStep);
-    setIsAdjustOpen(nextAdjust);
+    setActiveTool(null);
     if (typeof window !== "undefined") {
       historyDepthRef.current += 1;
       window.history.pushState(
         {
           rangkaiStep: nextStep,
-          adjustOpen: nextAdjust,
           depth: historyDepthRef.current,
         },
         ""
@@ -152,17 +213,39 @@ export function RangkaiStudio() {
     }
   }, []);
 
-  const goBackNav = useCallback(
-    (fallbackStep: EditorStep, fallbackAdjust = false) => {
-      if (typeof window !== "undefined" && historyDepthRef.current > 0) {
-        window.history.back();
-        return;
+  const goBackNav = useCallback((fallbackStep: EditorStep) => {
+    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    setStep(fallbackStep);
+    setActiveTool(null);
+  }, []);
+
+  const handleSelectTool = useCallback((nextTool: EditorToolId | null) => {
+    setActiveTool(nextTool);
+  }, []);
+
+  const handleToggleEditorMode = useCallback(() => {
+    setEditorMode((prev) => {
+      const next: EditorMode = prev === "simple" ? "advanced" : "simple";
+      try {
+        window.localStorage.setItem("rangkai_editor_mode", next);
+      } catch {
+        // Ignore storage errors
       }
-      setStep(fallbackStep);
-      setIsAdjustOpen(fallbackAdjust);
-    },
-    []
-  );
+      if (
+        next === "simple" &&
+        activeToolRef.current !== null &&
+        activeToolRef.current !== "preset" &&
+        activeToolRef.current !== "teks" &&
+        activeToolRef.current !== "potong"
+      ) {
+        setActiveTool(null);
+      }
+      return next;
+    });
+  }, []);
 
   // Sync ref with state
   useEffect(() => {
@@ -332,10 +415,19 @@ export function RangkaiStudio() {
       setQuoteError(null);
       setExportError(null);
       setAiPlacement(null);
+      setTrimThumbnails([]);
 
-      // Kick off Vision Auto-Placement in background and move directly to Step 2
+      // Kick off Vision Auto-Placement & filmstrip thumbnails in background
       void runBackgroundAnalysis(nextUrl, 0, clipDuration);
-      pushNavState(2, false);
+      const currentVersion = analysisVersionRef.current;
+      void extractTimelineThumbnails(nextUrl, meta.duration, 8)
+        .then((thumbs) => {
+          if (analysisVersionRef.current === currentVersion) {
+            setTrimThumbnails(thumbs);
+          }
+        })
+        .catch(() => undefined);
+      pushNavState(2);
     } catch (err) {
       URL.revokeObjectURL(nextUrl);
       setVideoError(
@@ -348,19 +440,21 @@ export function RangkaiStudio() {
     }
   };
 
-  const handleChangeTrimStart = (startSec: number) => {
+  const handleChangeTrimRange = (nextStart: number, nextDuration: number) => {
     if (!video) return;
-    const maxStart = Math.max(0, video.duration - MAX_VIDEO_DURATION_SEC);
-    const clampedStart = Math.max(0, Math.min(startSec, maxStart));
-    const clipDuration = Math.min(
-      MAX_VIDEO_DURATION_SEC,
-      video.duration - clampedStart
+    const maxAllowedDuration = Math.min(MAX_VIDEO_DURATION_SEC, video.duration);
+    const minDuration = Math.min(1, video.duration);
+    const clampedDuration = Math.max(
+      minDuration,
+      Math.min(nextDuration, maxAllowedDuration)
     );
+    const maxStart = Math.max(0, video.duration - clampedDuration);
+    const clampedStart = Math.max(0, Math.min(nextStart, maxStart));
 
     setVideo({
       ...video,
-      trimStart: clampedStart,
-      clipDuration,
+      trimStart: Math.round(clampedStart * 10) / 10,
+      clipDuration: Math.round(clampedDuration * 10) / 10,
     });
     if (exportResult?.url) {
       URL.revokeObjectURL(exportResult.url);
@@ -495,6 +589,7 @@ export function RangkaiStudio() {
     if (exportResult?.url) URL.revokeObjectURL(exportResult.url);
     setVideo(null);
     setFrames([]);
+    setTrimThumbnails([]);
     setQuote("");
     setQuoteContext("");
     setAiQuotes([]);
@@ -504,19 +599,70 @@ export function RangkaiStudio() {
     setExportResult(null);
     setExportError(null);
     setProgress(null);
-    setIsAdjustOpen(false);
+    setActiveTool(null);
     setStep(1);
     if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+      skipLeaveConfirmRef.current = true;
       window.history.go(-historyDepthRef.current);
       historyDepthRef.current = 0;
     }
   };
 
-  return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <StepHeader />
+  const handleHeaderBack = () => {
+    if (isExporting) return;
+    if (step === 2) {
+      if (activeTool !== null) {
+        setActiveTool(null);
+      } else {
+        setShowLeaveConfirm(true);
+      }
+      return;
+    }
+    if (step === 3) {
+      goBackNav(2);
+    }
+  };
 
-      <main className="mx-auto w-full max-w-md px-4 pt-4">
+  const handleConfirmLeaveStep2 = () => {
+    setShowLeaveConfirm(false);
+    skipLeaveConfirmRef.current = true;
+    setQuote("");
+    setQuoteContext("");
+    setAiQuotes([]);
+    setQuoteError(null);
+    setStyle(DEFAULT_STYLE);
+    setAiPlacement(null);
+    setActiveTool(null);
+    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    skipLeaveConfirmRef.current = false;
+    setStep(1);
+  };
+
+  const isLockedEditor = step === 2 && video !== null;
+
+  return (
+    <div
+      className={`bg-background text-foreground ${
+        isLockedEditor ? "flex h-dvh flex-col overflow-hidden" : "min-h-dvh"
+      }`}
+    >
+      <StepHeader
+        step={step}
+        disableBack={isExporting}
+        onBack={handleHeaderBack}
+        onExport={() => pushNavState(3)}
+      />
+
+      <main
+        className={
+          isLockedEditor
+            ? "mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col overflow-hidden"
+            : "mx-auto w-full max-w-md px-4 pt-4"
+        }
+      >
         {step === 1 && (
           <VideoUploadStep
             isLoadingVideo={isLoadingVideo}
@@ -539,10 +685,12 @@ export function RangkaiStudio() {
             isLoadingModels={isLoadingModels}
             style={style}
             hasAiPlacement={aiPlacement !== null}
-            isAdjustOpen={isAdjustOpen}
-            onOpenAdjust={() => pushNavState(2, true)}
-            onCloseAdjust={() => goBackNav(2, false)}
-            onChangeTrimStart={handleChangeTrimStart}
+            editorMode={editorMode}
+            activeTool={activeTool}
+            trimThumbnails={trimThumbnails}
+            onSelectTool={handleSelectTool}
+            onToggleEditorMode={handleToggleEditorMode}
+            onChangeTrimRange={handleChangeTrimRange}
             onSelectPreset={handleSelectPreset}
             onChangeQuote={handleChangeQuote}
             onChangeQuoteContext={setQuoteContext}
@@ -552,8 +700,6 @@ export function RangkaiStudio() {
             onResetAutoPlacement={() => {
               if (aiPlacement) applyPlacement(aiPlacement);
             }}
-            onBack={() => goBackNav(1, false)}
-            onNext={() => pushNavState(3, false)}
           />
         )}
 
@@ -567,11 +713,28 @@ export function RangkaiStudio() {
             exportResult={exportResult}
             exportError={exportError}
             onStartExport={handleStartExport}
-            onBack={() => goBackNav(2, false)}
+            onBack={() => goBackNav(2)}
             onStartOver={handleStartOver}
           />
         )}
       </main>
+
+      <AlertDialog open={showLeaveConfirm} onOpenChange={setShowLeaveConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Keluar dari editor?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Perubahan tidak akan tersimpan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmLeaveStep2}>
+              Keluar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

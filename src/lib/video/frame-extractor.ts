@@ -132,6 +132,86 @@ export async function extractVideoFrames(
 }
 
 /**
+ * Extracts lightweight filmstrip thumbnails evenly spaced across the full video
+ * for the CapCut-style VideoTrimBar.
+ */
+export async function extractTimelineThumbnails(
+  objectUrl: string,
+  duration: number,
+  count = 8
+): Promise<string[]> {
+  if (!Number.isFinite(duration) || duration <= 0) return [];
+
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.src = objectUrl;
+
+  await new Promise<void>((resolve, reject) => {
+    const onLoaded = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error("Gagal memuat video untuk thumbnail timeline."));
+    };
+    const cleanup = () => {
+      video.removeEventListener("loadeddata", onLoaded);
+      video.removeEventListener("error", onError);
+    };
+    video.addEventListener("loadeddata", onLoaded, { once: true });
+    video.addEventListener("error", onError, { once: true });
+    video.load();
+  });
+
+  const thumbW = 72;
+  const thumbH = 96;
+  const canvas = document.createElement("canvas");
+  canvas.width = thumbW;
+  canvas.height = thumbH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    video.src = "";
+    return [];
+  }
+
+  const thumbs: string[] = [];
+  try {
+    const vw = video.videoWidth || thumbW;
+    const vh = video.videoHeight || thumbH;
+    const targetRatio = thumbW / thumbH;
+    const sourceRatio = vw / vh;
+
+    let sx = 0;
+    let sy = 0;
+    let sw = vw;
+    let sh = vh;
+    if (sourceRatio > targetRatio) {
+      sw = vh * targetRatio;
+      sx = (vw - sw) / 2;
+    } else if (sourceRatio < targetRatio) {
+      sh = vw / targetRatio;
+      sy = (vh - sh) / 2;
+    }
+
+    for (let i = 0; i < count; i += 1) {
+      const ts = ((i + 0.5) / count) * duration;
+      await seekVideo(video, ts);
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, thumbW, thumbH);
+      thumbs.push(canvas.toDataURL("image/jpeg", 0.55));
+    }
+  } finally {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }
+
+  return thumbs;
+}
+
+/**
  * Reads video metadata (duration, width, height) from a local Object URL.
  */
 export async function readVideoMetadata(objectUrl: string): Promise<{
