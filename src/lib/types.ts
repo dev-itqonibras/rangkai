@@ -58,14 +58,24 @@ export interface PresetConfig {
   accentSwatch: string;
 }
 
-export interface PlacementResult {
-  /** Horizontal anchor in percentage (10..80) */
+export interface PlacementOption {
+  /** Horizontal center of text block in percentage (0..100) */
   x: number;
-  /** Vertical anchor in percentage (12..74) */
+  /** Vertical center of text block in percentage (0..100) */
+  y: number;
+  align: TextAlignOption;
+}
+
+export type PlacementPresetKey = "left" | "center" | "right";
+
+export interface PlacementResult {
+  /** Default active anchor (center-prioritized) */
+  x: number;
   y: number;
   align: TextAlignOption;
   textColor: string;
   hasShadow: boolean;
+  options: Record<PlacementPresetKey, PlacementOption>;
 }
 
 export interface TextStyleState {

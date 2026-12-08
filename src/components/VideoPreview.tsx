@@ -67,6 +67,10 @@ export function VideoPreview({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [isDraggingText, setIsDraggingText] = useState(false);
+  const [snappedCenter, setSnappedCenter] = useState<{ x: boolean; y: boolean }>({
+    x: false,
+    y: false,
+  });
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentOffset, setCurrentOffset] = useState(0);
@@ -311,8 +315,12 @@ export function VideoPreview({
     const rawX = ((clientX - rect.left) / rect.width) * 100;
     const rawY = ((clientY - rect.top) / rect.height) * 100;
 
-    const clampedX = Math.round(Math.min(72, Math.max(28, rawX)));
-    const clampedY = Math.round(Math.min(86, Math.max(12, rawY)));
+    const snapX = Math.abs(rawX - 50) <= 2.5;
+    const snapY = Math.abs(rawY - 50) <= 2.5;
+    setSnappedCenter({ x: snapX, y: snapY });
+
+    const clampedX = snapX ? 50 : Math.round(Math.min(72, Math.max(28, rawX)));
+    const clampedY = snapY ? 50 : Math.round(Math.min(86, Math.max(12, rawY)));
     onChangePosition(clampedX, clampedY);
   };
 
@@ -333,8 +341,11 @@ export function VideoPreview({
 
   const handleTextPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDraggingText) return;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     setIsDraggingText(false);
+    setSnappedCenter({ x: false, y: false });
   };
 
   const darkText = isDarkHex(style.textColor);
@@ -369,7 +380,9 @@ export function VideoPreview({
         onPointerCancel={canDrag ? handleTextPointerUp : undefined}
         className={`absolute select-none transition-shadow ${
           canDrag
-            ? "cursor-grab touch-none ring-2 ring-primary/85 active:cursor-grabbing"
+            ? isDraggingText
+              ? "cursor-grabbing touch-none ring-1 ring-primary/90"
+              : "cursor-grab touch-none"
             : "pointer-events-none"
         }`}
         style={{
@@ -577,14 +590,29 @@ export function VideoPreview({
               />
             ) : null}
 
-            {interactiveDrag && (
+            {/* Center horizontal & vertical snap guides + bottom caption safe-zone while dragging */}
+            {isDraggingText && (
               <>
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-amber-300/50 bg-black/25">
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-colors ${
+                    snappedCenter.x ? "bg-primary" : "bg-white/30"
+                  }`}
+                />
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 transition-colors ${
+                    snappedCenter.y ? "bg-primary" : "bg-white/30"
+                  }`}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-amber-300/50 bg-black/25"
+                >
                   <span className="absolute bottom-1.5 left-2 text-[10px] font-medium text-amber-200/80">
-                    Area caption Reels
+                    Area caption
                   </span>
                 </div>
-                <div className="pointer-events-none absolute right-0 top-0 bottom-[20%] w-[15%] border-l border-dashed border-amber-300/50 bg-black/20" />
               </>
             )}
 

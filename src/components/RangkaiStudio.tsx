@@ -20,6 +20,7 @@ import { DEFAULT_PRESET } from "@/lib/presets";
 import {
   MAX_VIDEO_DURATION_SEC,
   type ExportResult,
+  type PlacementPresetKey,
   type PlacementResult,
   type PresetConfig,
   type RenderProgress,
@@ -50,7 +51,7 @@ const DEFAULT_STYLE: TextStyleState = {
   textColor: INITIAL_PRESET.textColor,
   backdrop: INITIAL_PRESET.backdrop,
   fontSize: 58,
-  x: 46,
+  x: 50,
   y: 28,
   align: "center",
 };
@@ -259,6 +260,7 @@ export function RangkaiStudio() {
         activeToolRef.current !== null &&
         activeToolRef.current !== "preset" &&
         activeToolRef.current !== "teks" &&
+        activeToolRef.current !== "posisi" &&
         activeToolRef.current !== "potong"
       ) {
         setActiveTool(null);
@@ -341,22 +343,59 @@ export function RangkaiStudio() {
     };
   }, [exportResult?.url]);
 
-  const applyPlacement = useCallback((placement: PlacementResult) => {
-    setStyle((prev) => ({
-      ...prev,
-      x: placement.x,
-      y: placement.y,
-      align: placement.align,
-      textColor:
-        prev.backdrop === "outline" ? prev.textColor : placement.textColor,
-      backdrop:
-        prev.backdrop === "soft-box" || prev.backdrop === "outline"
-          ? prev.backdrop
-          : placement.hasShadow
-            ? "shadow"
-            : "none",
-    }));
-  }, []);
+  const applyPlacement = useCallback(
+    (placement: PlacementResult, key: PlacementPresetKey = "center") => {
+      const target = placement.options?.[key] ?? {
+        x: placement.x,
+        y: placement.y,
+        align: placement.align,
+      };
+      setStyle((prev) => ({
+        ...prev,
+        x: target.x,
+        y: target.y,
+        align: target.align,
+        textColor:
+          prev.backdrop === "outline" ? prev.textColor : placement.textColor,
+        backdrop:
+          prev.backdrop === "soft-box" || prev.backdrop === "outline"
+            ? prev.backdrop
+            : placement.hasShadow
+              ? "shadow"
+              : "none",
+      }));
+    },
+    []
+  );
+
+  const handleSelectAiPosition = useCallback(
+    (key: PlacementPresetKey) => {
+      if (aiPlacement) {
+        applyPlacement(aiPlacement, key);
+      } else {
+        const fallbackMap: Record<
+          PlacementPresetKey,
+          { x: number; y: number; align: TextStyleState["align"] }
+        > = {
+          center: { x: 50, y: 26, align: "center" },
+          left: { x: 43, y: 28, align: "left" },
+          right: { x: 57, y: 28, align: "right" },
+        };
+        const target = fallbackMap[key];
+        setStyle((prev) => ({
+          ...prev,
+          x: target.x,
+          y: target.y,
+          align: target.align,
+        }));
+      }
+      if (exportResult) {
+        URL.revokeObjectURL(exportResult.url);
+        setExportResult(null);
+      }
+    },
+    [aiPlacement, applyPlacement, exportResult]
+  );
 
   const runBackgroundAnalysis = useCallback(
     async (objectUrl: string, trimStart: number, clipDuration: number) => {
@@ -732,7 +771,7 @@ export function RangkaiStudio() {
             selectedModel={selectedModel}
             isLoadingModels={isLoadingModels}
             style={style}
-            hasAiPlacement={aiPlacement !== null}
+            aiPlacement={aiPlacement}
             editorMode={editorMode}
             activeTool={activeTool}
             trimThumbnails={trimThumbnails}
@@ -746,9 +785,7 @@ export function RangkaiStudio() {
             onSelectModel={handleSelectModel}
             onGenerateQuotes={handleGenerateQuotes}
             onUpdateStyle={handleUpdateStyle}
-            onResetAutoPlacement={() => {
-              if (aiPlacement) applyPlacement(aiPlacement);
-            }}
+            onSelectAiPosition={handleSelectAiPosition}
           />
         )}
 

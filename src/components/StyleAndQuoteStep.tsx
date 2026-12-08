@@ -13,7 +13,6 @@ import {
   Move,
   Palette,
   PenLine,
-  RotateCcw,
   Scissors,
   SlidersHorizontal,
   Square,
@@ -41,6 +40,8 @@ import {
   MAX_VIDEO_DURATION_SEC,
   type FilterId,
   type FontId,
+  type PlacementPresetKey,
+  type PlacementResult,
   type PresetConfig,
   type TextAlignOption,
   type TextBackdropStyle,
@@ -94,7 +95,7 @@ interface StyleAndQuoteStepProps {
   selectedModel: string;
   isLoadingModels: boolean;
   style: TextStyleState;
-  hasAiPlacement: boolean;
+  aiPlacement: PlacementResult | null;
   editorMode: EditorMode;
   activeTool: EditorToolId | null;
   trimThumbnails: string[];
@@ -108,7 +109,7 @@ interface StyleAndQuoteStepProps {
   onSelectModel: (modelId: string) => void;
   onGenerateQuotes: () => void;
   onUpdateStyle: (partial: Partial<TextStyleState>) => void;
-  onResetAutoPlacement: () => void;
+  onSelectAiPosition: (key: PlacementPresetKey) => void;
 }
 
 function formatDuration(sec: number): string {
@@ -130,7 +131,7 @@ export function StyleAndQuoteStep({
   selectedModel,
   isLoadingModels,
   style,
-  hasAiPlacement,
+  aiPlacement,
   editorMode,
   activeTool,
   trimThumbnails,
@@ -144,7 +145,7 @@ export function StyleAndQuoteStep({
   onSelectModel,
   onGenerateQuotes,
   onUpdateStyle,
-  onResetAutoPlacement,
+  onSelectAiPosition,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
   const [renderedTool, setRenderedTool] = useState<EditorToolId | null>(activeTool);
@@ -291,17 +292,18 @@ export function StyleAndQuoteStep({
       ? [
           { id: "preset", label: "Preset", Icon: Palette },
           { id: "teks", label: "Teks", Icon: Type },
+          { id: "posisi", label: "Posisi", Icon: Move },
           { id: "potong", label: "Potong", Icon: Scissors },
         ]
       : [
           { id: "preset", label: "Preset", Icon: Palette },
           { id: "teks", label: "Teks", Icon: Type },
+          { id: "posisi", label: "Posisi", Icon: Move },
           { id: "potong", label: "Potong", Icon: Scissors },
           { id: "filter", label: "Filter", Icon: Contrast },
           { id: "huruf", label: "Huruf", Icon: ALargeSmall },
           { id: "warna", label: "Warna", Icon: Droplet },
           { id: "latar", label: "Latar", Icon: Square },
-          { id: "posisi", label: "Posisi", Icon: Move },
         ];
 
   const handleApplyAutoDuration = (targetSec: number) => {
@@ -337,7 +339,7 @@ export function StyleAndQuoteStep({
           }
           style={style}
           fillHeight
-          interactiveDrag={activeTool === "posisi"}
+          interactiveDrag
           onChangePosition={(x, y) => onUpdateStyle({ x, y })}
           isTrimming={isTrimming}
           trimPreviewTime={trimPreviewTime}
@@ -684,25 +686,76 @@ export function StyleAndQuoteStep({
               )}
 
               {panelTool === "posisi" && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs text-muted-foreground">
-                      Geser teks langsung di atas video.
-                    </p>
-                    {hasAiPlacement && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={onResetAutoPlacement}
-                        className="h-7 shrink-0 text-xs"
-                      >
-                        <RotateCcw aria-hidden="true" />
-                        <span>Posisi AI</span>
-                      </Button>
-                    )}
+                <div className="space-y-3.5">
+                  {/* AI Position Suggestions (Left, Center [default], Right) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>Saran Posisi AI</span>
+                      <span className="text-[11px]">Otomatis hindari caption</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { key: "left", label: "Kiri" },
+                          { key: "center", label: "Tengah" },
+                          { key: "right", label: "Kanan" },
+                        ] as { key: PlacementPresetKey; label: string }[]
+                      ).map(({ key, label }) => {
+                        const opt = aiPlacement?.options[key];
+                        const isMatch =
+                          opt !== undefined &&
+                          style.x === opt.x &&
+                          style.y === opt.y &&
+                          style.align === opt.align;
+                        return (
+                          <Button
+                            key={key}
+                            type="button"
+                            size="sm"
+                            variant={isMatch ? "default" : "secondary"}
+                            onClick={() => onSelectAiPosition(key)}
+                            className="w-full"
+                          >
+                            {label}
+                          </Button>
+                        );
+                      })}
+                    </div>
                   </div>
 
+                  {/* Manual Text Alignment */}
+                  <div className="space-y-1.5">
+                    <span className="text-xs text-muted-foreground">
+                      Perataan Teks
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: "left", label: "Kiri", Icon: AlignLeft },
+                          { id: "center", label: "Tengah", Icon: AlignCenter },
+                          { id: "right", label: "Kanan", Icon: AlignRight },
+                        ] as {
+                          id: TextAlignOption;
+                          label: string;
+                          Icon: typeof AlignLeft;
+                        }[]
+                      ).map(({ id, label, Icon }) => (
+                        <Button
+                          key={id}
+                          type="button"
+                          size="sm"
+                          variant={style.align === id ? "default" : "secondary"}
+                          onClick={() => onUpdateStyle({ align: id })}
+                          className="w-full"
+                        >
+                          <Icon aria-hidden="true" />
+                          <span>{label}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Font Size Slider */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>Ukuran Huruf</span>
@@ -726,32 +779,6 @@ export function StyleAndQuoteStep({
                         }
                       }}
                     />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        { id: "left", label: "Kiri", Icon: AlignLeft },
-                        { id: "center", label: "Tengah", Icon: AlignCenter },
-                        { id: "right", label: "Kanan", Icon: AlignRight },
-                      ] as {
-                        id: TextAlignOption;
-                        label: string;
-                        Icon: typeof AlignLeft;
-                      }[]
-                    ).map(({ id, label, Icon }) => (
-                      <Button
-                        key={id}
-                        type="button"
-                        size="sm"
-                        variant={style.align === id ? "default" : "secondary"}
-                        onClick={() => onUpdateStyle({ align: id })}
-                        className="w-full"
-                      >
-                        <Icon aria-hidden="true" />
-                        <span>{label}</span>
-                      </Button>
-                    ))}
                   </div>
                 </div>
               )}

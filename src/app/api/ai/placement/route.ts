@@ -7,55 +7,72 @@ import {
   type GroqContentPart,
 } from "@/lib/ai-models";
 import { checkRateLimit, getClientIp, validateFrames } from "@/lib/rate-limit";
-import type { PlacementResult, TextAlignOption } from "@/lib/types";
+import type { PlacementResult } from "@/lib/types";
 
 export const runtime = "nodejs";
 
 const PLACEMENT_SYSTEM_PROMPT = `Kamu adalah pengarah visual untuk video vertikal 9:16 (Instagram Reels / YouTube Shorts).
-Analisis gambar frame video 9:16 yang diberikan dan tentukan titik terbaik untuk menaruh teks quote agar:
+Analisis gambar frame video 9:16 yang diberikan dan tentukan ketinggian vertikal terbaik (y dalam persen 16 sampai 72) untuk menaruh teks quote agar:
 1. Tidak menutupi objek utama, wajah manusia, atau titik fokus penting.
-2. Menghindari area 20% terbawah (y > 76) karena tertutup caption Instagram Reels.
-3. Menghindari area 15% paling kanan (x > 52 untuk blok teks lebar) karena tertutup tombol like/komentar Reels, serta hindari area 12% teratas (y < 16).
-4. Memilih warna teks paling kontras dan mudah dibaca di area tersebut: "#FFFFFF" jika latar cenderung gelap/sedang, atau "#1A1A1A" jika latar sangat terang/putih bersih.
-5. Tentukan hasShadow = true jika latar di belakang teks bertekstur ramai atau kontrasnya sedang.
+2. Menghindari area 20% terbawah (y > 72) karena area caption video, dan hindari 12% paling atas (y < 16).
+3. TIDAK PERLU menghindari area tombol like/komentar di sisi kanan.
+4. Prioritas utama adalah posisi TENGAH (centerY), namun berikan juga ketinggian terbaik untuk opsi rata kiri (leftY) dan rata kanan (rightY).
+5. Pilih warna teks paling kontras: "#FFFFFF" jika latar gelap/sedang, atau "#1A1A1A" jika latar sangat terang/putih bersih.
+6. Tentukan hasShadow = true jika latar di belakang teks bertekstur ramai atau kontrasnya sedang.
 
 Kembalikan HANYA JSON terstruktur dengan format:
 {
-  "x": 46,
-  "y": 26,
-  "align": "center",
+  "centerY": 26,
+  "leftY": 28,
+  "rightY": 28,
   "textColor": "#FFFFFF",
   "hasShadow": true
 }
-Keterangan: x antara 38 sampai 48, y antara 18 sampai 72, align salah satu dari "left" | "center" | "right", textColor "#FFFFFF" atau "#1A1A1A", hasShadow boolean.`;
+Keterangan: centerY, leftY, rightY berupa angka 16 sampai 72, textColor "#FFFFFF" atau "#1A1A1A", hasShadow boolean.`;
 
 const DEFAULT_PLACEMENT: PlacementResult = {
-  x: 46,
+  x: 50,
   y: 26,
   align: "center",
   textColor: "#FFFFFF",
   hasShadow: true,
+  options: {
+    center: { x: 50, y: 26, align: "center" },
+    left: { x: 43, y: 28, align: "left" },
+    right: { x: 57, y: 28, align: "right" },
+  },
 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function normalizePlacement(raw: Partial<PlacementResult>): PlacementResult {
-  const align: TextAlignOption =
-    raw.align === "left" || raw.align === "right" || raw.align === "center"
-      ? raw.align
-      : "center";
+interface RawPlacementPayload {
+  centerY?: number;
+  leftY?: number;
+  rightY?: number;
+  y?: number;
+  textColor?: string;
+  hasShadow?: boolean;
+}
 
-  const x =
-    typeof raw.x === "number" && Number.isFinite(raw.x)
-      ? Math.round(clamp(raw.x, 38, 48))
-      : DEFAULT_PLACEMENT.x;
+function normalizePlacement(raw: RawPlacementPayload): PlacementResult {
+  const baseY =
+    typeof raw.centerY === "number" && Number.isFinite(raw.centerY)
+      ? Math.round(clamp(raw.centerY, 16, 72))
+      : typeof raw.y === "number" && Number.isFinite(raw.y)
+        ? Math.round(clamp(raw.y, 16, 72))
+        : DEFAULT_PLACEMENT.y;
 
-  const y =
-    typeof raw.y === "number" && Number.isFinite(raw.y)
-      ? Math.round(clamp(raw.y, 18, 72))
-      : DEFAULT_PLACEMENT.y;
+  const leftY =
+    typeof raw.leftY === "number" && Number.isFinite(raw.leftY)
+      ? Math.round(clamp(raw.leftY, 16, 72))
+      : baseY;
+
+  const rightY =
+    typeof raw.rightY === "number" && Number.isFinite(raw.rightY)
+      ? Math.round(clamp(raw.rightY, 16, 72))
+      : baseY;
 
   const textColor =
     raw.textColor === "#1A1A1A" || raw.textColor === "#FFFFFF"
@@ -65,20 +82,31 @@ function normalizePlacement(raw: Partial<PlacementResult>): PlacementResult {
   const hasShadow =
     typeof raw.hasShadow === "boolean" ? raw.hasShadow : true;
 
-  return { x, y, align, textColor, hasShadow };
+  return {
+    x: 50,
+    y: baseY,
+    align: "center",
+    textColor,
+    hasShadow,
+    options: {
+      center: { x: 50, y: baseY, align: "center" },
+      left: { x: 43, y: leftY, align: "left" },
+      right: { x: 57, y: rightY, align: "right" },
+    },
+  };
 }
 
-function parsePlacementJson(rawText: string): Partial<PlacementResult> {
+function parsePlacementJson(rawText: string): RawPlacementPayload {
   const cleaned = rawText
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
   try {
-    return JSON.parse(cleaned) as Partial<PlacementResult>;
+    return JSON.parse(cleaned) as RawPlacementPayload;
   } catch {
     const objMatch = cleaned.match(/\{[\s\S]*\}/);
     if (!objMatch) return {};
-    return JSON.parse(objMatch[0]) as Partial<PlacementResult>;
+    return JSON.parse(objMatch[0]) as RawPlacementPayload;
   }
 }
 
@@ -136,7 +164,7 @@ export async function POST(request: Request) {
     ),
     {
       type: "text",
-      text: "Analisis komposisi frame 9:16 ini dan berikan koordinat JSON terbaik untuk teks quote di zona aman Reels.",
+      text: "Analisis komposisi frame 9:16 ini dan berikan ketinggian y terbaik (hindari 20% bawah area caption & wajah/objek utama) untuk posisi tengah (prioritas), kiri, dan kanan dalam format JSON.",
     },
   ];
 
@@ -150,7 +178,7 @@ export async function POST(request: Request) {
       ],
       temperature: 0.2,
       jsonObject: true,
-      maxTokens: 200,
+      maxTokens: 220,
     });
 
     const parsed = parsePlacementJson(rawText);
