@@ -13,6 +13,7 @@ import {
   Move,
   Palette,
   PenLine,
+  Plus,
   RotateCcw,
   Scissors,
   SlidersHorizontal,
@@ -168,6 +169,11 @@ export function StyleAndQuoteStep({
 
   const panelTool = activeTool ?? renderedTool;
   const isPanelOpen = activeTool !== null;
+  const trimStartPct = Math.min(100, Math.max(0, (video.trimStart / totalDuration) * 100));
+  const trimWidthPct = Math.min(
+    100 - trimStartPct,
+    Math.max(4, ((trimEnd - video.trimStart) / totalDuration) * 100)
+  );
   const showSamplePlaceholder =
     activeTool === "preset" ||
     activeTool === "huruf" ||
@@ -352,15 +358,93 @@ export function StyleAndQuoteStep({
           isPanelOpen ? "h-[300px]" : "h-[212px]"
         )}
       >
-        {/* Base Layer: Empty Hint + Scrollable Bottom Icon Menu */}
+        {/* Base Layer: CapCut-style Mini Timeline + Scrollable Bottom Icon Menu */}
         <div
           aria-hidden={isPanelOpen}
           className="flex h-full flex-col justify-between bg-background"
         >
-          <div className="flex flex-1 items-center justify-center px-4 text-center">
-            <p className="text-xs text-muted-foreground">
-              Pilih menu di bawah untuk mulai mengedit video.
-            </p>
+          <div className="flex flex-1 flex-col justify-center gap-2 px-4 py-2">
+            {/* Track 1: Video Filmstrip Track (tap -> Potong) */}
+            <button
+              type="button"
+              tabIndex={isPanelOpen ? -1 : 0}
+              aria-label="Atur potongan video"
+              onClick={() => handleToolClick("potong")}
+              className="group relative h-11 w-full overflow-hidden rounded-md border border-border bg-secondary text-left transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {trimThumbnails.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex h-full w-full"
+                >
+                  {trimThumbnails.map((src, idx) => (
+                    <img
+                      key={idx}
+                      src={src}
+                      alt=""
+                      width={72}
+                      height={96}
+                      draggable={false}
+                      className="h-full min-w-0 flex-1 object-cover"
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Dimmed areas outside active trim range */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-black/70"
+                style={{ width: `${trimStartPct}%` }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 bg-black/70"
+                style={{
+                  width: `${Math.max(0, 100 - trimStartPct - trimWidthPct)}%`,
+                }}
+              />
+
+              {/* Active trim window highlight */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 rounded-sm border-2 border-primary/90"
+                style={{
+                  left: `${trimStartPct}%`,
+                  width: `${trimWidthPct}%`,
+                }}
+              />
+
+              <span className="pointer-events-none absolute bottom-1 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-foreground">
+                {formatDuration(video.clipDuration)}
+              </span>
+            </button>
+
+            {/* Track 2: Quote Text Track (tap -> Teks) */}
+            <button
+              type="button"
+              tabIndex={isPanelOpen ? -1 : 0}
+              aria-label={quote.trim() ? "Ubah teks quote" : "Tambah teks quote"}
+              onClick={() => handleToolClick("teks")}
+              className={cn(
+                "flex h-9 w-full items-center gap-2 rounded-md px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                quote.trim()
+                  ? "border border-primary/40 bg-accent text-foreground hover:border-primary/70"
+                  : "justify-center border border-dashed border-border bg-card/60 text-muted-foreground hover:border-primary/50 hover:text-foreground"
+              )}
+            >
+              {quote.trim() ? (
+                <>
+                  <Type className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate">{quote}</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tambah teks quote</span>
+                </>
+              )}
+            </button>
           </div>
 
           <nav
