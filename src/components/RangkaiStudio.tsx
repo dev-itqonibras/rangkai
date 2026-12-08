@@ -104,6 +104,8 @@ export function RangkaiStudio() {
   const hasManualPositionRef = useRef(false);
   const skipLeaveConfirmRef = useRef(false);
   const historyDepthRef = useRef(0);
+  const placementCacheRef = useRef<Partial<Record<AspectRatioId, PlacementResult>>>({});
+  const framesCacheRef = useRef<Partial<Record<AspectRatioId, string[]>>>({});
 
   useEffect(() => {
     hasVideoRef.current = video !== null;
@@ -412,14 +414,30 @@ export function RangkaiStudio() {
     ) => {
       const version = ++analysisVersionRef.current;
 
+      // Reuse cached placement & frames for this aspect ratio if already analyzed
+      const cachedPlacement = placementCacheRef.current[aspectRatio];
+      const cachedFrames = framesCacheRef.current[aspectRatio];
+      if (cachedPlacement) {
+        if (cachedFrames) setFrames(cachedFrames);
+        setAiPlacement(cachedPlacement);
+        if (applyResult && !hasManualPositionRef.current) {
+          applyPlacement(cachedPlacement);
+        }
+        return;
+      }
+
       try {
-        const extracted = await extractVideoFrames(
-          objectUrl,
-          trimStart,
-          clipDuration,
-          aspectRatio
-        );
+        const extracted =
+          cachedFrames && cachedFrames.length > 0
+            ? cachedFrames
+            : await extractVideoFrames(
+                objectUrl,
+                trimStart,
+                clipDuration,
+                aspectRatio
+              );
         if (analysisVersionRef.current !== version) return;
+        framesCacheRef.current[aspectRatio] = extracted;
         setFrames(extracted);
 
         if (extracted.length === 0) return;
@@ -441,6 +459,7 @@ export function RangkaiStudio() {
         };
 
         if (data.placement) {
+          placementCacheRef.current[aspectRatio] = data.placement;
           setAiPlacement(data.placement);
           if (applyResult && !hasManualPositionRef.current) {
             applyPlacement(data.placement);
@@ -508,6 +527,8 @@ export function RangkaiStudio() {
       setVideo(nextVideo);
       hasVideoRef.current = true;
       hasManualPositionRef.current = false;
+      placementCacheRef.current = {};
+      framesCacheRef.current = {};
       setAiQuotes([]);
       setQuoteError(null);
       setExportError(null);
@@ -721,6 +742,8 @@ export function RangkaiStudio() {
     setVideo(null);
     setFrames([]);
     setTrimThumbnails([]);
+    placementCacheRef.current = {};
+    framesCacheRef.current = {};
     setQuote("");
     setQuoteContext("");
     setAiQuotes([]);
