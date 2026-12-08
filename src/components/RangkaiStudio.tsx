@@ -132,19 +132,30 @@ export function RangkaiStudio() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    window.history.replaceState({ rangkaiStep: 1 as EditorStep, depth: 0 }, "");
+    const baseState =
+      window.history.state && typeof window.history.state === "object"
+        ? window.history.state
+        : {};
+    window.history.replaceState(
+      { ...baseState, rangkaiStep: 1 as EditorStep, depth: 0 },
+      "",
+      window.location.pathname + window.location.search
+    );
     historyDepthRef.current = 0;
 
     const handlePopState = (event: PopStateEvent) => {
       if (isExportingRef.current) {
+        const nextDepth = historyDepthRef.current + 1;
         window.history.pushState(
           {
+            ...(event.state && typeof event.state === "object" ? event.state : {}),
             rangkaiStep: 3 as EditorStep,
-            depth: historyDepthRef.current + 1,
+            depth: nextDepth,
           },
-          ""
+          "",
+          "#export"
         );
-        historyDepthRef.current += 1;
+        historyDepthRef.current = nextDepth;
         return;
       }
 
@@ -169,10 +180,12 @@ export function RangkaiStudio() {
           typeof state?.depth === "number" ? state.depth : 0;
         window.history.pushState(
           {
+            ...(state && typeof state === "object" ? state : {}),
             rangkaiStep: 2 as EditorStep,
             depth: currentDepth + 1,
           },
-          ""
+          "",
+          "#editor"
         );
         historyDepthRef.current = currentDepth + 1;
 
@@ -198,17 +211,24 @@ export function RangkaiStudio() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
-  const pushNavState = useCallback((nextStep: EditorStep) => {
+  const pushNavState = useCallback((nextStep: EditorStep, skipPush = false) => {
     setStep(nextStep);
     setActiveTool(null);
-    if (typeof window !== "undefined") {
+    if (!skipPush && typeof window !== "undefined") {
       historyDepthRef.current += 1;
+      const hash = nextStep === 2 ? "#editor" : nextStep === 3 ? "#export" : "";
+      const prevState =
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {};
       window.history.pushState(
         {
+          ...prevState,
           rangkaiStep: nextStep,
           depth: historyDepthRef.current,
         },
-        ""
+        "",
+        hash || window.location.pathname + window.location.search
       );
     }
   }, []);
@@ -382,6 +402,27 @@ export function RangkaiStudio() {
     setVideoError(null);
     setIsLoadingVideo(true);
 
+    // Push #editor synchronously inside the user gesture before any await
+    // so Chrome's Back Button Intervention never skips the editor history entry
+    let pushedOptimistically = false;
+    if (typeof window !== "undefined" && stepRef.current === 1) {
+      historyDepthRef.current += 1;
+      const prevState =
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {};
+      window.history.pushState(
+        {
+          ...prevState,
+          rangkaiStep: 2 as EditorStep,
+          depth: historyDepthRef.current,
+        },
+        "",
+        "#editor"
+      );
+      pushedOptimistically = true;
+    }
+
     const nextUrl = URL.createObjectURL(file);
     try {
       const meta = await readVideoMetadata(nextUrl);
@@ -427,9 +468,13 @@ export function RangkaiStudio() {
           }
         })
         .catch(() => undefined);
-      pushNavState(2);
+      pushNavState(2, pushedOptimistically);
     } catch (err) {
       URL.revokeObjectURL(nextUrl);
+      if (pushedOptimistically && typeof window !== "undefined") {
+        skipLeaveConfirmRef.current = true;
+        window.history.back();
+      }
       setVideoError(
         err instanceof Error
           ? err.message

@@ -9,6 +9,7 @@ interface VideoTrimBarProps {
   clipDuration: number;
   thumbnails: string[];
   onChangeRange: (nextStart: number, nextDuration: number) => void;
+  onTrimDragChange?: (isDragging: boolean, previewTimeSec: number | null) => void;
 }
 
 type DragMode = "move" | "start" | "end";
@@ -19,6 +20,7 @@ export function VideoTrimBar({
   clipDuration,
   thumbnails,
   onChangeRange,
+  onTrimDragChange,
 }: VideoTrimBarProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragMode, setDragMode] = useState<DragMode | null>(null);
@@ -60,6 +62,7 @@ export function VideoTrimBar({
       trackWidth: Math.max(1, rect.width),
     };
     setDragMode(mode);
+    onTrimDragChange?.(true, mode === "end" ? trimEnd : trimStart);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -75,6 +78,7 @@ export function VideoTrimBar({
         Math.min(safeTotal - origin.duration, origin.start + deltaSec)
       );
       onChangeRange(nextStart, origin.duration);
+      onTrimDragChange?.(true, nextStart);
       return;
     }
 
@@ -91,6 +95,7 @@ export function VideoTrimBar({
         nextStart = Math.max(0, nextEnd - minLen);
       }
       onChangeRange(nextStart, nextEnd - nextStart);
+      onTrimDragChange?.(true, nextStart);
       return;
     }
 
@@ -107,6 +112,7 @@ export function VideoTrimBar({
         nextEnd = Math.min(safeTotal, nextStart + minLen);
       }
       onChangeRange(nextStart, nextEnd - nextStart);
+      onTrimDragChange?.(true, nextEnd);
     }
   };
 
@@ -117,6 +123,7 @@ export function VideoTrimBar({
     }
     dragOriginRef.current = null;
     setDragMode(null);
+    onTrimDragChange?.(false, null);
   };
 
   return (

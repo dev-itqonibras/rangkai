@@ -141,6 +141,9 @@ export function StyleAndQuoteStep({
   onResetAutoPlacement,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
+  const [isTrimming, setIsTrimming] = useState(false);
+  const [trimPreviewTime, setTrimPreviewTime] = useState<number | null>(null);
+  const [trimRevision, setTrimRevision] = useState(0);
   const totalDuration = Math.max(1, video.duration);
   const trimEnd = Math.min(totalDuration, video.trimStart + video.clipDuration);
 
@@ -169,6 +172,7 @@ export function StyleAndQuoteStep({
         ? video.trimStart
         : Math.max(0, totalDuration - clampedLen);
     onChangeTrimRange(nextStart, clampedLen);
+    setTrimRevision((prev) => prev + 1);
   };
 
   const handleToolClick = (id: EditorToolId) => {
@@ -193,6 +197,9 @@ export function StyleAndQuoteStep({
           fillHeight
           interactiveDrag={activeTool === "posisi"}
           onChangePosition={(x, y) => onUpdateStyle({ x, y })}
+          isTrimming={isTrimming}
+          trimPreviewTime={trimPreviewTime}
+          trimRevision={trimRevision}
         />
       </div>
 
@@ -588,6 +595,10 @@ export function StyleAndQuoteStep({
                     clipDuration={video.clipDuration}
                     thumbnails={trimThumbnails}
                     onChangeRange={onChangeTrimRange}
+                    onTrimDragChange={(dragging, previewTime) => {
+                      setIsTrimming(dragging);
+                      setTrimPreviewTime(previewTime);
+                    }}
                   />
 
                   <div className="grid grid-cols-4 gap-1.5">

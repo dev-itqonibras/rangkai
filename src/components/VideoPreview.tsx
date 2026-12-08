@@ -21,6 +21,9 @@ interface VideoPreviewProps {
   interactiveDrag?: boolean;
   onChangePosition?: (x: number, y: number) => void;
   fillHeight?: boolean;
+  isTrimming?: boolean;
+  trimPreviewTime?: number | null;
+  trimRevision?: number;
 }
 
 function isDarkHex(hex: string): boolean {
@@ -46,6 +49,9 @@ export function VideoPreview({
   interactiveDrag = false,
   onChangePosition,
   fillHeight = false,
+  isTrimming = false,
+  trimPreviewTime = null,
+  trimRevision = 0,
 }: VideoPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fullscreenStageRef = useRef<HTMLDivElement>(null);
@@ -135,13 +141,57 @@ export function VideoPreview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFullscreen]);
 
+  const prevTrimmingRef = useRef(false);
+
+  // Pause & scrub live while dragging trimmer; restart from 0:00 (trimStart) once released
+  useEffect(() => {
+    const vid = isFullscreen ? fullscreenVideoRef.current : videoRef.current;
+    if (!vid) {
+      prevTrimmingRef.current = isTrimming;
+      return;
+    }
+
+    if (isTrimming) {
+      if (!vid.paused) vid.pause();
+      if (typeof trimPreviewTime === "number") {
+        vid.currentTime = trimPreviewTime;
+        setCurrentOffset(
+          Math.max(0, Math.min(clipDuration, trimPreviewTime - video.trimStart))
+        );
+      }
+    } else if (prevTrimmingRef.current) {
+      vid.currentTime = video.trimStart;
+      setCurrentOffset(0);
+      vid
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => setIsPlaying(false));
+    }
+
+    prevTrimmingRef.current = isTrimming;
+  }, [isTrimming, trimPreviewTime, video.trimStart, clipDuration, isFullscreen]);
+
+  // Restart from 0:00 (trimStart) when auto-duration button (15d/30d/60d/90d) is pressed
+  useEffect(() => {
+    if (trimRevision === 0 || isTrimming) return;
+    const vid = isFullscreen ? fullscreenVideoRef.current : videoRef.current;
+    if (!vid) return;
+    vid.currentTime = video.trimStart;
+    setCurrentOffset(0);
+    vid
+      .play()
+      .then(() => setIsPlaying(true))
+      .catch(() => setIsPlaying(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trimRevision]);
+
   // Keep active video looping inside [trimStart, trimStart + clipDuration] & track time
   useEffect(() => {
     const vid = isFullscreen ? fullscreenVideoRef.current : videoRef.current;
     if (!vid) return;
 
     const handleTimeUpdate = () => {
-      if (isScrubbing) return;
+      if (isScrubbing || isTrimming) return;
       const end = video.trimStart + clipDuration;
       if (vid.currentTime < video.trimStart || vid.currentTime >= end - 0.08) {
         vid.currentTime = video.trimStart;
@@ -154,7 +204,7 @@ export function VideoPreview({
     const handleLoaded = () => {
       vid.currentTime = video.trimStart + currentOffset;
       vid.muted = isMuted;
-      if (isPlaying) {
+      if (isPlaying && !isTrimming) {
         vid.play().catch(() => setIsPlaying(false));
       }
     };
@@ -162,10 +212,11 @@ export function VideoPreview({
     vid.addEventListener("timeupdate", handleTimeUpdate);
     vid.addEventListener("loadeddata", handleLoaded);
 
-    if (vid.readyState >= 2 && !isScrubbing) {
+    if (vid.readyState >= 2 && !isScrubbing && !isTrimming) {
       const end = video.trimStart + clipDuration;
       if (vid.currentTime < video.trimStart || vid.currentTime >= end) {
         vid.currentTime = video.trimStart;
+        setCurrentOffset(0);
       }
     }
 
@@ -174,7 +225,14 @@ export function VideoPreview({
       vid.removeEventListener("loadeddata", handleLoaded);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video.objectUrl, video.trimStart, clipDuration, isFullscreen, isScrubbing]);
+  }, [
+    video.objectUrl,
+    video.trimStart,
+    clipDuration,
+    isFullscreen,
+    isScrubbing,
+    isTrimming,
+  ]);
 
   const getActiveVideo = () =>
     isFullscreen ? fullscreenVideoRef.current : videoRef.current;
