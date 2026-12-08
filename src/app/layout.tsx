@@ -45,14 +45,14 @@ const playfair = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  title: "Rangkai — Buat Video Quote Estetik",
+  title: "rangkai. - Buat Video Quote Estetik",
   description:
     "Buat video Reels dan Shorts dengan teks quote estetik secara mudah langsung dari HP.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Rangkai",
+    title: "rangkai.",
   },
   icons: {
     icon: [
@@ -66,8 +66,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#0C0C0E",
 };
 

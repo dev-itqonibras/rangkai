@@ -167,28 +167,6 @@ export function RangkaiStudio() {
     []
   );
 
-  const handleHeaderSelectStep = useCallback(
-    (nextStep: EditorStep) => {
-      if (isExporting) return;
-      if (nextStep === step) {
-        if (isAdjustOpen) goBackNav(step, false);
-        return;
-      }
-      if (nextStep < step) {
-        const stepsBack = step - nextStep + (isAdjustOpen ? 1 : 0);
-        if (typeof window !== "undefined" && historyDepthRef.current >= stepsBack) {
-          window.history.go(-stepsBack);
-          return;
-        }
-        setStep(nextStep);
-        setIsAdjustOpen(false);
-        return;
-      }
-      pushNavState(nextStep, false);
-    },
-    [goBackNav, isAdjustOpen, isExporting, pushNavState, step]
-  );
-
   // Sync ref with state
   useEffect(() => {
     selectedModelRef.current = selectedModel;
@@ -550,12 +528,8 @@ export function RangkaiStudio() {
   };
 
   return (
-    <div className="min-h-dvh bg-[#0C0C0E] text-[#F6F5F2]">
-      <StepHeader
-        currentStep={step}
-        hasVideo={video !== null}
-        onSelectStep={handleHeaderSelectStep}
-      />
+    <div className="min-h-dvh bg-background text-foreground">
+      <StepHeader />
 
       <main className="mx-auto w-full max-w-md px-4 pt-4">
         {step === 1 && (

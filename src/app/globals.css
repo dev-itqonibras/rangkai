@@ -1,31 +1,101 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-lora), Georgia, serif;
+}
+
 :root {
   color-scheme: dark;
-  --bg-canvas: #0c0c0e;
-  --bg-surface: #16161a;
-  --bg-elevated: #202026;
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --text-primary: #f6f5f2;
-  --text-secondary: #b4b2ac;
-  --accent-warm: #e6a96b;
-  --accent-warm-strong: #f0bc82;
+  --radius: 0.75rem;
+  --background: #0c0c0e;
+  --foreground: #f6f5f2;
+  --card: #141417;
+  --card-foreground: #f6f5f2;
+  --popover: #18181c;
+  --popover-foreground: #f6f5f2;
+  --primary: #e6a96b;
+  --primary-foreground: #14100c;
+  --secondary: #202026;
+  --secondary-foreground: #f6f5f2;
+  --muted: #1b1b20;
+  --muted-foreground: #a8a6a0;
+  --accent: #25221e;
+  --accent-foreground: #f6f5f2;
+  --destructive: #ef4444;
+  --destructive-foreground: #fef2f2;
+  --border: #27272e;
+  --input: #27272e;
+  --ring: #e6a96b;
 }
 
-* {
-  -webkit-tap-highlight-color: transparent;
+@layer base {
+  * {
+    border-color: var(--border);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
+    overscroll-behavior-y: none;
+    min-height: 100dvh;
+  }
+
+  button:not(:disabled),
+  a[href],
+  summary,
+  select:not(:disabled),
+  label[for],
+  [role="button"]:not([aria-disabled="true"]),
+  [role="slider"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
 }
 
-html,
-body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family: var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
-  overscroll-behavior-y: none;
-  min-height: 100dvh;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-/* Custom clean range slider for mobile thumbs */
+/* Custom clean range slider for Step 2 controls */
 input[type="range"].rangkai-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -33,7 +103,11 @@ input[type="range"].rangkai-slider {
   height: 8px;
   border-radius: 9999px;
   background: #2b2b33;
-  outline: none;
+}
+
+input[type="range"].rangkai-slider:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
 }
 
 input[type="range"].rangkai-slider::-webkit-slider-thumb {
@@ -42,9 +116,8 @@ input[type="range"].rangkai-slider::-webkit-slider-thumb {
   width: 26px;
   height: 26px;
   border-radius: 9999px;
-  background: #f0bc82;
+  background: #e6a96b;
   border: 3px solid #0c0c0e;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
 
@@ -52,9 +125,8 @@ input[type="range"].rangkai-slider::-moz-range-thumb {
   width: 26px;
   height: 26px;
   border-radius: 9999px;
-  background: #f0bc82;
+  background: #e6a96b;
   border: 3px solid #0c0c0e;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
 

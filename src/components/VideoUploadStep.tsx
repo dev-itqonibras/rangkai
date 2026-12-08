@@ -1,15 +1,12 @@
 "use client";
 
 import { useRef } from "react";
-import {
-  ArrowRight,
-  Clock,
-  FolderOpen,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-  Upload,
-} from "lucide-react";
+import { Loader2, RefreshCw, Upload } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Slider } from "@/components/ui/slider";
 import {
   MAX_VIDEO_DURATION_SEC,
   type TextStyleState,
@@ -66,142 +63,143 @@ export function VideoUploadStep({
     ? Math.max(0, Math.floor(video.duration - MAX_VIDEO_DURATION_SEC))
     : 0;
 
+  const placementLabel =
+    placementStatus === "loading"
+      ? "Mencari posisi teks..."
+      : placementStatus === "ready"
+        ? "Posisi teks otomatis siap"
+        : "Siap diedit";
+
   return (
-    <section className="flex flex-col gap-5">
+    <section aria-label="Pilih video" className="w-full">
       <input
         ref={fileInputRef}
         type="file"
         accept="video/*"
+        aria-label="Pilih file video dari galeri"
         onChange={handleFileChange}
         className="hidden"
       />
 
       {!video ? (
-        <div className="flex flex-col items-center gap-6 rounded-3xl border border-white/10 bg-[#16161A] px-6 py-10 text-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-[#E6A96B]/15 text-[#E6A96B] ring-1 ring-[#E6A96B]/30">
-            {isLoadingVideo ? (
-              <Loader2 className="h-10 w-10 animate-spin" />
-            ) : (
-              <Upload className="h-10 w-10" />
+        <div className="flex min-h-[calc(100dvh-88px)] flex-col items-center justify-center gap-7 px-2 text-center">
+          <div className="max-w-[290px] space-y-2.5">
+            <h2 className="font-serif text-[26px] font-medium leading-snug tracking-tight text-foreground">
+              Video quote estetik, selesai lebih cepat.
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Unggah video dari galeri, pilih gaya, lalu simpan siap tayang.
+            </p>
+          </div>
+
+          <div className="flex flex-col items-center gap-4">
+            <Button
+              type="button"
+              size="lg"
+              disabled={isLoadingVideo}
+              onClick={triggerPicker}
+            >
+              {isLoadingVideo ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload aria-hidden="true" />
+              )}
+              <span>{isLoadingVideo ? "Memuat..." : "Pilih Video"}</span>
+            </Button>
+
+            {videoError && (
+              <Alert variant="destructive" className="max-w-[300px] text-left">
+                <AlertTitle>Video tidak bisa dibuka</AlertTitle>
+                <AlertDescription>
+                  {videoError} Pilih file video MP4 atau MOV lain dari galeri.
+                </AlertDescription>
+              </Alert>
             )}
           </div>
-
-          <div className="space-y-2">
-            <h2 className="text-xl font-bold text-[#F6F5F2]">
-              Mulai dari Video di Galeri
-            </h2>
-            <p className="text-sm leading-relaxed text-[#B4B2AC]">
-              Pilih video kenangan atau momen harian Anda. Ukurannya akan
-              otomatis disesuaikan untuk Reels dan Shorts.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            disabled={isLoadingVideo}
-            onClick={triggerPicker}
-            className="flex min-h-[58px] w-full items-center justify-center gap-3 rounded-2xl bg-[#E6A96B] px-6 text-base font-bold text-[#14100C] shadow-lg shadow-[#E6A96B]/15 transition active:scale-[0.98] disabled:opacity-60"
-          >
-            <FolderOpen className="h-5 w-5" />
-            <span>
-              {isLoadingVideo ? "Memuat Video..." : "Pilih Video dari Galeri"}
-            </span>
-          </button>
-
-          {videoError && (
-            <p className="rounded-xl bg-red-500/15 px-4 py-3 text-sm text-red-200 ring-1 ring-red-400/30">
-              {videoError}
-            </p>
-          )}
-
-          <p className="text-xs text-[#8C8A84]">
-            Video diproses langsung di HP Anda • Suara asli tetap terjaga
-          </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 pb-8">
           <VideoPreview video={video} quote={quote} style={style} />
 
-          {/* Status & Change Video Row */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#16161A] px-4 py-3 ring-1 ring-white/10">
-            <div className="flex items-center gap-2 text-xs text-[#B4B2AC]">
-              {placementStatus === "loading" ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin text-[#E6A96B]" />
-                  <span>AI mencari posisi teks terbaik...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4 text-[#E6A96B]" />
-                  <span>
-                    Durasi {formatDuration(video.clipDuration)} • Siap diedit
+          <Card>
+            <CardContent className="flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Badge variant="secondary">
+                    {formatDuration(video.clipDuration)}
+                  </Badge>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {placementLabel}
                   </span>
-                </>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={triggerPicker}
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-[#F6F5F2] active:scale-95"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Ganti Video</span>
-            </button>
-          </div>
-
-          {/* Friendly Trim Card if Video > 90s */}
-          {isLongVideo && (
-            <div className="flex flex-col gap-3 rounded-2xl bg-amber-500/10 p-4 ring-1 ring-amber-400/30">
-              <div className="flex items-start gap-2.5">
-                <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-amber-100">
-                    Video lebih dari 90 detik ({formatDuration(video.duration)})
-                  </p>
-                  <p className="text-xs leading-relaxed text-amber-200/85">
-                    Reels maksimal 90 detik. Geser pengatur di bawah untuk
-                    memilih titik mulainya.
-                  </p>
                 </div>
+                <p className="truncate text-xs text-muted-foreground">
+                  {video.file.name}
+                </p>
               </div>
 
-              <div className="space-y-1.5 pt-1">
-                <div className="flex justify-between text-xs font-semibold text-amber-100">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={triggerPicker}
+                className="shrink-0"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <span>Ganti Video</span>
+              </Button>
+            </CardContent>
+          </Card>
+
+          {isLongVideo && (
+            <Alert variant="warning" className="space-y-3">
+              <div>
+                <AlertTitle>
+                  Durasi video {formatDuration(video.duration)} (maksimal 90
+                  detik)
+                </AlertTitle>
+                <AlertDescription>
+                  Geser pengatur di bawah untuk memilih titik mulai potongan 90
+                  detik.
+                </AlertDescription>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between text-xs font-medium text-foreground">
                   <span>Mulai: {formatDuration(video.trimStart)}</span>
                   <span>
                     Selesai:{" "}
                     {formatDuration(video.trimStart + video.clipDuration)}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <Slider
+                  aria-label="Titik mulai potongan video"
                   min={0}
                   max={maxTrimStart}
                   step={1}
-                  value={Math.round(video.trimStart)}
-                  onChange={(e) => onChangeTrimStart(Number(e.target.value))}
-                  className="rangkai-slider"
+                  value={[Math.round(video.trimStart)]}
+                  onValueChange={([val]) => {
+                    if (typeof val === "number") onChangeTrimStart(val);
+                  }}
                 />
               </div>
-            </div>
+            </Alert>
           )}
 
           {videoError && (
-            <p className="rounded-xl bg-red-500/15 px-4 py-3 text-sm text-red-200 ring-1 ring-red-400/30">
-              {videoError}
-            </p>
+            <Alert variant="destructive">
+              <AlertTitle>Video tidak bisa dibuka</AlertTitle>
+              <AlertDescription>{videoError}</AlertDescription>
+            </Alert>
           )}
 
-          {/* Primary Next CTA */}
-          <button
+          <Button
             type="button"
+            size="lg"
             onClick={onNext}
-            className="flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#E6A96B] px-6 text-base font-bold text-[#14100C] shadow-lg shadow-[#E6A96B]/15 transition active:scale-[0.98]"
+            className="w-full"
           >
-            <span>Lanjut: Pilih Gaya & Kata</span>
-            <ArrowRight className="h-5 w-5" />
-          </button>
+            Lanjut
+          </Button>
         </div>
       )}
     </section>
