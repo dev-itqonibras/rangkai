@@ -1,16 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  CheckCircle2,
-  CirclePlus,
-  Clapperboard,
-  Download,
-  Grid2x2,
-  Home,
-  Loader2,
-  Share2,
-} from "lucide-react";
+import { CheckCircle2, Download, Home, Loader2, Share2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,7 +54,7 @@ export function ExportStep({
     link.remove();
   };
 
-  const shareVideoFile = async (destinationLabel?: "Reels" | "Post" | "Story") => {
+  const shareVideoFile = async () => {
     if (!exportResult) return;
     setShareNote(null);
 
@@ -79,19 +70,14 @@ export function ExportStep({
       ) {
         await navigator.share({
           files: [file],
-          title: destinationLabel
-            ? `Unggah ke Instagram ${destinationLabel}`
-            : "Video Quote rangkai.",
+          title: "Video Quote rangkai.",
         });
         return;
       }
 
-      // Fallback: download directly so user can upload from Gallery
       triggerDownload();
       setShareNote(
-        destinationLabel
-          ? `Video disimpan ke Galeri. Buka Instagram untuk mengunggah ke ${destinationLabel}.`
-          : "Video disimpan ke Galeri karena browser ini belum mendukung berbagi file langsung."
+        "Browser ini belum mendukung berbagi file langsung. Video sudah disimpan ke Galeri."
       );
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
@@ -108,15 +94,15 @@ export function ExportStep({
       aria-label="Simpan dan bagikan video"
       className="flex h-full min-h-0 w-full flex-col"
     >
-      {/* Locked Preview Stage (never scrolls) */}
+      {/* Locked Preview Stage (identical size across all preview/export states) */}
       <div className="flex min-h-0 flex-1 flex-col px-4 pb-2 pt-3">
         <VideoPreview video={video} quote={quote} style={style} fillHeight />
       </div>
 
-      {/* Fixed Non-Scrollable Bottom Dock */}
-      <div className="shrink-0 border-t border-border bg-card px-4 pb-5 pt-4">
+      {/* Fixed-Height Bottom Dock (212px) matching InstantPreview & Editor */}
+      <div className="flex h-[212px] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-4 pt-4">
         {isExporting && progress ? (
-          <div className="space-y-3">
+          <div className="flex h-full flex-col justify-center gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Loader2
@@ -146,7 +132,7 @@ export function ExportStep({
             </p>
           </div>
         ) : exportResult ? (
-          <div className="space-y-3">
+          <>
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <CheckCircle2
@@ -160,73 +146,34 @@ export function ExportStep({
               </span>
             </div>
 
-            {/* Primary Actions: Simpan & Share */}
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                size="lg"
-                onClick={triggerDownload}
-                className="w-full"
-              >
-                <Download aria-hidden="true" />
-                <span>Simpan</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                onClick={() => shareVideoFile()}
-                className="w-full"
-              >
-                <Share2 aria-hidden="true" />
-                <span>Bagikan</span>
-              </Button>
-            </div>
-
-            {/* Quick Upload Targets: Reels, Post, Story */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                Unggah cepat ke Instagram
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => shareVideoFile("Reels")}
+                  size="lg"
+                  onClick={triggerDownload}
                   className="w-full"
                 >
-                  <Clapperboard aria-hidden="true" />
-                  <span>Reels</span>
+                  <Download aria-hidden="true" />
+                  <span>Simpan</span>
                 </Button>
                 <Button
                   type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => shareVideoFile("Post")}
+                  variant="outline"
+                  size="lg"
+                  onClick={shareVideoFile}
                   className="w-full"
                 >
-                  <Grid2x2 aria-hidden="true" />
-                  <span>Post</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => shareVideoFile("Story")}
-                  className="w-full"
-                >
-                  <CirclePlus aria-hidden="true" />
-                  <span>Story</span>
+                  <Share2 aria-hidden="true" />
+                  <span>Bagikan</span>
                 </Button>
               </div>
-            </div>
 
-            {shareNote && (
-              <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-                {shareNote}
+              <p className="text-center text-[11px] leading-snug text-muted-foreground">
+                {shareNote ??
+                  "Lewat Bagikan, pilih Instagram untuk unggah ke Reels, Post, atau Story."}
               </p>
-            )}
+            </div>
 
             <Button
               type="button"
@@ -238,9 +185,9 @@ export function ExportStep({
               <Home aria-hidden="true" />
               <span>Kembali ke Home</span>
             </Button>
-          </div>
+          </>
         ) : (
-          <div className="space-y-3">
+          <div className="flex h-full flex-col justify-between">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>
                 HD {ratio.width}×{ratio.height} ({ratio.label})
@@ -249,7 +196,7 @@ export function ExportStep({
             </div>
 
             {exportError && (
-              <Alert variant="destructive" className="p-3">
+              <Alert variant="destructive" className="p-2.5">
                 <AlertDescription>{exportError}</AlertDescription>
               </Alert>
             )}
@@ -262,17 +209,6 @@ export function ExportStep({
             >
               <Download aria-hidden="true" />
               <span>Simpan Video</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onStartOver}
-              className="w-full text-muted-foreground hover:text-foreground"
-            >
-              <Home aria-hidden="true" />
-              <span>Kembali ke Home</span>
             </Button>
           </div>
         )}

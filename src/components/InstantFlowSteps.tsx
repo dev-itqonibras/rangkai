@@ -244,8 +244,8 @@ export function InstantPreviewStep({
         <VideoPreview video={video} quote={quote} style={style} fillHeight />
       </div>
 
-      {/* Spacious Fixed Bottom Dock: AI Quotes / Manual Text + Sesuaikan / Lanjut */}
-      <div className="shrink-0 space-y-3.5 border-t border-border bg-card px-4 pb-5 pt-4">
+      {/* Fixed-Height Bottom Dock (212px) so preview never resizes between AI & Manual modes */}
+      <div className="flex h-[212px] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-4 pt-3">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
             {textMode === "ai" ? (
@@ -286,51 +286,53 @@ export function InstantPreviewStep({
           )}
         </div>
 
-        {textMode === "ai" && aiQuotes.length > 0 ? (
-          <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-1">
-            {aiQuotes.map((item, idx) => {
-              const selected = quote === item;
-              return (
-                <button
-                  key={`${idx}-${item}`}
-                  type="button"
-                  onClick={() => onSelectQuote(item)}
-                  className={cn(
-                    "flex min-h-[76px] w-[260px] shrink-0 snap-start items-start justify-between gap-2.5 rounded-lg border p-3 text-left text-xs leading-relaxed transition-colors",
-                    selected
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
-                  )}
-                >
-                  <span className="line-clamp-3">{item}</span>
-                  {selected && (
-                    <Check
-                      className="mt-0.5 size-4 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="space-y-1">
-            <AutoTextarea
-              rows={2}
-              maxHeight={112}
-              value={quote}
-              onChange={(e) => onSelectQuote(e.target.value)}
-              placeholder="Tulis kata-kata quote Anda di sini..."
-              maxLength={160}
-              className="w-full rounded-md border border-input bg-background p-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-            />
-            <div className="flex justify-end text-[11px] text-muted-foreground">
-              {quote.length}/160
+        <div className="flex h-[88px] items-center">
+          {textMode === "ai" && aiQuotes.length > 0 ? (
+            <div className="no-scrollbar -mx-1 flex w-full snap-x snap-mandatory gap-2.5 overflow-x-auto px-1">
+              {aiQuotes.map((item, idx) => {
+                const selected = quote === item;
+                return (
+                  <button
+                    key={`${idx}-${item}`}
+                    type="button"
+                    onClick={() => onSelectQuote(item)}
+                    className={cn(
+                      "flex h-[78px] w-[260px] shrink-0 snap-start items-start justify-between gap-2.5 rounded-lg border p-3 text-left text-xs leading-relaxed transition-colors",
+                      selected
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
+                    )}
+                  >
+                    <span className="line-clamp-3">{item}</span>
+                    {selected && (
+                      <Check
+                        className="mt-0.5 size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="flex h-full w-full flex-col justify-center gap-1">
+              <AutoTextarea
+                rows={2}
+                maxHeight={68}
+                value={quote}
+                onChange={(e) => onSelectQuote(e.target.value)}
+                placeholder="Tulis kata-kata quote Anda di sini..."
+                maxLength={160}
+                className="w-full rounded-md border border-input bg-background p-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+              <div className="flex justify-end text-[10px] leading-none text-muted-foreground">
+                {quote.length}/160
+              </div>
+            </div>
+          )}
+        </div>
 
-        <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+        <div className="grid grid-cols-2 gap-2.5">
           <Button
             type="button"
             variant="outline"
