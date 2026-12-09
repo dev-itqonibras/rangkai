@@ -4,10 +4,15 @@ import { ArrowLeft, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export type EditorStep = 1 | 2 | 3;
+export type AppScreen =
+  | "home"
+  | "instant-form"
+  | "instant-preview"
+  | "editor"
+  | "export";
 
 interface StepHeaderProps {
-  step: EditorStep;
+  screen: AppScreen;
   collapsed?: boolean;
   disableBack?: boolean;
   onBack?: () => void;
@@ -15,13 +20,13 @@ interface StepHeaderProps {
 }
 
 export function StepHeader({
-  step,
+  screen,
   collapsed = false,
   disableBack = false,
   onBack,
   onExport,
 }: StepHeaderProps) {
-  const showToolbar = step === 2 || step === 3;
+  const showToolbar = screen !== "home";
 
   return (
     <header
@@ -57,7 +62,7 @@ export function StepHeader({
               <ArrowLeft aria-hidden="true" />
             </Button>
 
-            {step === 2 && onExport && (
+            {screen === "editor" && onExport && (
               <Button
                 type="button"
                 size="sm"

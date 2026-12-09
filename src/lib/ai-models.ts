@@ -162,20 +162,36 @@ export async function callGroqChat(params: {
   jsonObject?: boolean;
   maxTokens?: number;
 }): Promise<string> {
-  const response = await fetch(`${GROQ_API_BASE}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${params.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: params.model,
-      messages: params.messages,
-      temperature: params.temperature ?? 0.7,
-      max_tokens: params.maxTokens ?? 400,
-      ...(params.jsonObject ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
+  const hasImages = params.messages.some(
+    (msg) =>
+      Array.isArray(msg.content) &&
+      msg.content.some((part) => part.type === "image_url")
+  );
+
+  // Groq Vision models reject response_format: json_object when image_url parts are attached
+  const useJsonFormat = Boolean(params.jsonObject) && !hasImages;
+
+  const sendRequest = async (withJsonFormat: boolean) =>
+    fetch(`${GROQ_API_BASE}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        messages: params.messages,
+        temperature: params.temperature ?? 0.7,
+        max_tokens: params.maxTokens ?? 400,
+        ...(withJsonFormat ? { response_format: { type: "json_object" } } : {}),
+      }),
+    });
+
+  let response = await sendRequest(useJsonFormat);
+  if (!response.ok && useJsonFormat && response.status === 400) {
+    // Fallback without json_object if a specific model rejects json mode
+    response = await sendRequest(false);
+  }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => response.statusText);

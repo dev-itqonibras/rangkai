@@ -699,7 +699,7 @@ export function StyleAndQuoteStep({
                                   className={cn(
                                     "flex w-full items-start justify-between gap-2.5 rounded-lg border p-2.5 text-left text-xs leading-relaxed transition-colors",
                                     selected
-                                      ? "border-primary bg-accent text-foreground"
+                                      ? "border-primary bg-primary/10 text-primary"
                                       : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
                                   )}
                                 >

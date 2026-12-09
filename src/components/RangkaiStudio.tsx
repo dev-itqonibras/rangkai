@@ -36,7 +36,8 @@ import {
   readVideoMetadata,
 } from "@/lib/video/frame-extractor";
 import { ExportStep } from "./ExportStep";
-import { StepHeader, type EditorStep } from "./StepHeader";
+import { InstantFormStep, InstantPreviewStep } from "./InstantFlowSteps";
+import { StepHeader, type AppScreen } from "./StepHeader";
 import {
   StyleAndQuoteStep,
   type EditorToolId,
@@ -59,14 +60,20 @@ const DEFAULT_STYLE: TextStyleState = {
 };
 
 export function RangkaiStudio() {
-  const [step, setStep] = useState<EditorStep>(1);
+  const [screenStack, setScreenStack] = useState<AppScreen[]>(["home"]);
+  const screen: AppScreen = screenStack[screenStack.length - 1] ?? "home";
   const [activeTool, setActiveTool] = useState<EditorToolId | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  // Instant AI form state
+  const [instantFile, setInstantFile] = useState<File | null>(null);
+  const [instantContext, setInstantContext] = useState("");
+  const [isInstantProcessing, setIsInstantProcessing] = useState(false);
+  const [instantError, setInstantError] = useState<string | null>(null);
 
   // Video & extracted vision frames
   const [video, setVideo] = useState<VideoSourceInfo | null>(null);
   const [isLoadingVideo, setIsLoadingVideo] = useState(false);
-  const [loadingLabel, setLoadingLabel] = useState<string | undefined>(undefined);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
   const [trimThumbnails, setTrimThumbnails] = useState<string[]>([]);
@@ -96,143 +103,108 @@ export function RangkaiStudio() {
   const [exportError, setExportError] = useState<string | null>(null);
 
   const analysisVersionRef = useRef(0);
-  const hasVideoRef = useRef(false);
   const isExportingRef = useRef(false);
-  const stepRef = useRef<EditorStep>(1);
+  const isInstantProcessingRef = useRef(false);
+  const stackRef = useRef<AppScreen[]>(["home"]);
   const activeToolRef = useRef<EditorToolId | null>(null);
   const hasManualPositionRef = useRef(false);
-  const skipLeaveConfirmRef = useRef(false);
-  const historyDepthRef = useRef(0);
   const placementCacheRef = useRef<Partial<Record<AspectRatioId, PlacementResult>>>({});
   const framesCacheRef = useRef<Partial<Record<AspectRatioId, string[]>>>({});
-
-  useEffect(() => {
-    hasVideoRef.current = video !== null;
-  }, [video]);
 
   useEffect(() => {
     isExportingRef.current = isExporting;
   }, [isExporting]);
 
   useEffect(() => {
-    stepRef.current = step;
-  }, [step]);
+    isInstantProcessingRef.current = isInstantProcessing;
+  }, [isInstantProcessing]);
+
+  useEffect(() => {
+    stackRef.current = screenStack;
+  }, [screenStack]);
 
   useEffect(() => {
     activeToolRef.current = activeTool;
   }, [activeTool]);
 
-  // Sync Android hardware/gesture Back button with stepper (1 <-> 2 <-> 3)
-  useEffect(() => {
+  const pushSentinel = useCallback(() => {
     if (typeof window === "undefined") return;
-
     const baseState =
       window.history.state && typeof window.history.state === "object"
         ? window.history.state
         : {};
-    window.history.replaceState(
-      { ...baseState, rangkaiStep: 1 as EditorStep, depth: 0 },
-      "",
-      window.location.pathname + window.location.search
-    );
-    historyDepthRef.current = 0;
+    window.history.pushState({ ...baseState, rangkaiGuard: true }, "");
+  }, []);
 
-    const handlePopState = (event: PopStateEvent) => {
-      if (isExportingRef.current) {
-        const nextDepth = historyDepthRef.current + 1;
-        window.history.pushState(
-          {
-            ...(event.state && typeof event.state === "object" ? event.state : {}),
-            rangkaiStep: 3 as EditorStep,
-            depth: nextDepth,
-          },
-          "",
-          "#export"
-        );
-        historyDepthRef.current = nextDepth;
+  // Flutter-like SPA back stack without URL hash churn
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handlePopState = () => {
+      // Block accidental Back while rendering or running Instant AI
+      if (isExportingRef.current || isInstantProcessingRef.current) {
+        pushSentinel();
         return;
       }
 
-      const state = event.state as
-        | { rangkaiStep?: EditorStep; depth?: number }
-        | null;
+      const currentStack = stackRef.current;
+      const top = currentStack[currentStack.length - 1] ?? "home";
 
-      const targetStep: EditorStep =
-        state?.rangkaiStep === 2 || state?.rangkaiStep === 3
-          ? hasVideoRef.current
-            ? state.rangkaiStep
-            : 1
-          : 1;
+      // 1. If a bottom menu panel is open in Editor, close it smoothly without leaving Editor
+      if (top === "editor" && activeToolRef.current !== null) {
+        setActiveTool(null);
+        pushSentinel();
+        return;
+      }
 
-      // On Step 2 hardware Back: first close open tool panel, or ask leave confirmation
+      // 2. If leaving Editor directly back to Home, ask confirmation
       if (
-        stepRef.current === 2 &&
-        targetStep === 1 &&
-        !skipLeaveConfirmRef.current
+        top === "editor" &&
+        currentStack.length === 2 &&
+        currentStack[0] === "home"
       ) {
-        const currentDepth =
-          typeof state?.depth === "number" ? state.depth : 0;
-        window.history.pushState(
-          {
-            ...(state && typeof state === "object" ? state : {}),
-            rangkaiStep: 2 as EditorStep,
-            depth: currentDepth + 1,
-          },
-          "",
-          "#editor"
-        );
-        historyDepthRef.current = currentDepth + 1;
-
-        if (activeToolRef.current !== null) {
-          setActiveTool(null);
-        } else {
-          setShowLeaveConfirm(true);
-        }
+        setShowLeaveConfirm(true);
+        pushSentinel();
         return;
       }
 
-      skipLeaveConfirmRef.current = false;
-      historyDepthRef.current =
-        typeof state?.depth === "number"
-          ? state.depth
-          : Math.max(0, historyDepthRef.current - 1);
-
-      setStep(targetStep);
-      setActiveTool(null);
+      // 3. Normal Flutter Navigator.pop() within our in-app stack
+      if (currentStack.length > 1) {
+        const nextStack = currentStack.slice(0, -1);
+        stackRef.current = nextStack;
+        setScreenStack(nextStack);
+        setActiveTool(null);
+        if (nextStack.length > 1) {
+          pushSentinel();
+        }
+      }
     };
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [pushSentinel]);
 
-  const pushNavState = useCallback((nextStep: EditorStep, skipPush = false) => {
-    setStep(nextStep);
-    setActiveTool(null);
-    if (!skipPush && typeof window !== "undefined") {
-      historyDepthRef.current += 1;
-      const hash = nextStep === 2 ? "#editor" : nextStep === 3 ? "#export" : "";
-      const prevState =
-        window.history.state && typeof window.history.state === "object"
-          ? window.history.state
-          : {};
-      window.history.pushState(
-        {
-          ...prevState,
-          rangkaiStep: nextStep,
-          depth: historyDepthRef.current,
-        },
-        "",
-        hash || window.location.pathname + window.location.search
-      );
-    }
-  }, []);
+  const pushScreen = useCallback(
+    (nextScreen: AppScreen) => {
+      const wasAtRoot = stackRef.current.length === 1;
+      const nextStack = [...stackRef.current, nextScreen];
+      stackRef.current = nextStack;
+      setScreenStack(nextStack);
+      setActiveTool(null);
+      // Maintain 1 guard entry above root so hardware Back always enters handlePopState
+      if (wasAtRoot) {
+        pushSentinel();
+      }
+    },
+    [pushSentinel]
+  );
 
-  const goBackNav = useCallback((fallbackStep: EditorStep) => {
-    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
-      window.history.back();
-      return;
-    }
-    setStep(fallbackStep);
+  const popScreen = useCallback(() => {
+    const currentStack = stackRef.current;
+    if (currentStack.length <= 1) return;
+    const nextStack = currentStack.slice(0, -1);
+    stackRef.current = nextStack;
+    setScreenStack(nextStack);
     setActiveTool(null);
   }, []);
 
@@ -439,28 +411,11 @@ export function RangkaiStudio() {
 
   const handleSelectFile = async (file: File) => {
     setVideoError(null);
-    setLoadingLabel(undefined);
     setIsLoadingVideo(true);
 
-    // Push #editor synchronously inside the user gesture before any await
-    // so Chrome's Back Button Intervention never skips the editor history entry
-    let pushedOptimistically = false;
-    if (typeof window !== "undefined" && stepRef.current === 1) {
-      historyDepthRef.current += 1;
-      const prevState =
-        window.history.state && typeof window.history.state === "object"
-          ? window.history.state
-          : {};
-      window.history.pushState(
-        {
-          ...prevState,
-          rangkaiStep: 2 as EditorStep,
-          depth: historyDepthRef.current,
-        },
-        "",
-        "#editor"
-      );
-      pushedOptimistically = true;
+    // Push guard entry synchronously inside user gesture so Chrome never skips it
+    if (stackRef.current.length === 1) {
+      pushSentinel();
     }
 
     const nextUrl = URL.createObjectURL(file);
@@ -491,10 +446,12 @@ export function RangkaiStudio() {
       };
 
       setVideo(nextVideo);
-      hasVideoRef.current = true;
       hasManualPositionRef.current = false;
       placementCacheRef.current = {};
       framesCacheRef.current = {};
+      setStyle(DEFAULT_STYLE);
+      setQuote("");
+      setQuoteContext("");
       setAiQuotes([]);
       setQuoteError(null);
       setExportError(null);
@@ -502,7 +459,7 @@ export function RangkaiStudio() {
       setTrimThumbnails([]);
 
       // Kick off Vision Auto-Placement & filmstrip thumbnails in background
-      void runBackgroundAnalysis(nextUrl, 0, clipDuration, style.aspectRatio, true);
+      void runBackgroundAnalysis(nextUrl, 0, clipDuration, "9:16", true);
       const currentVersion = analysisVersionRef.current;
       void extractTimelineThumbnails(nextUrl, meta.duration, 8)
         .then((thumbs) => {
@@ -511,13 +468,13 @@ export function RangkaiStudio() {
           }
         })
         .catch(() => undefined);
-      pushNavState(2, pushedOptimistically);
+
+      const nextStack: AppScreen[] = ["home", "editor"];
+      stackRef.current = nextStack;
+      setScreenStack(nextStack);
+      setActiveTool(null);
     } catch (err) {
       URL.revokeObjectURL(nextUrl);
-      if (pushedOptimistically && typeof window !== "undefined") {
-        skipLeaveConfirmRef.current = true;
-        window.history.back();
-      }
       setVideoError(
         err instanceof Error
           ? err.message
@@ -525,40 +482,57 @@ export function RangkaiStudio() {
       );
     } finally {
       setIsLoadingVideo(false);
-      setLoadingLabel(undefined);
     }
   };
 
-  const handleInstantCreate = async (file: File, context: string) => {
-    setVideoError(null);
-    setLoadingLabel("AI memilih gaya & kata...");
-    setIsLoadingVideo(true);
+  const handleRunInstantAi = async () => {
+    if (!instantFile || isInstantProcessing) return;
+    setInstantError(null);
+    setIsInstantProcessing(true);
 
-    let pushedOptimistically = false;
-    if (typeof window !== "undefined" && stepRef.current === 1) {
-      historyDepthRef.current += 1;
-      const prevState =
-        window.history.state && typeof window.history.state === "object"
-          ? window.history.state
-          : {};
-      window.history.pushState(
-        {
-          ...prevState,
-          rangkaiStep: 2 as EditorStep,
-          depth: historyDepthRef.current,
-        },
-        "",
-        "#editor"
-      );
-      pushedOptimistically = true;
-    }
-
-    const nextUrl = URL.createObjectURL(file);
+    const nextUrl = URL.createObjectURL(instantFile);
     try {
       const meta = await readVideoMetadata(nextUrl);
       if (meta.duration <= 0) {
         URL.revokeObjectURL(nextUrl);
         throw new Error("Video tidak memiliki durasi yang valid.");
+      }
+
+      const clipDuration = Math.min(meta.duration, MAX_VIDEO_DURATION_SEC);
+      const extracted = await extractVideoFrames(
+        nextUrl,
+        0,
+        clipDuration,
+        "9:16"
+      );
+
+      if (extracted.length === 0) {
+        URL.revokeObjectURL(nextUrl);
+        throw new Error("Gagal membaca cuplikan gambar dari video.");
+      }
+
+      const res = await fetch("/api/ai/instant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          frames: extracted,
+          context: instantContext.trim(),
+          model: selectedModelRef.current,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        presetId?: string;
+        quotes?: string[];
+        placement?: PlacementResult;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        URL.revokeObjectURL(nextUrl);
+        throw new Error(
+          data.error ?? "Gagal memproses video dengan AI. Silakan coba lagi."
+        );
       }
 
       if (video?.objectUrl) {
@@ -569,9 +543,8 @@ export function RangkaiStudio() {
         setExportResult(null);
       }
 
-      const clipDuration = Math.min(meta.duration, MAX_VIDEO_DURATION_SEC);
       const nextVideo: VideoSourceInfo = {
-        file,
+        file: instantFile,
         objectUrl: nextUrl,
         duration: meta.duration,
         width: meta.width,
@@ -580,23 +553,40 @@ export function RangkaiStudio() {
         clipDuration,
       };
 
-      const extracted = await extractVideoFrames(
-        nextUrl,
-        0,
-        clipDuration,
-        "9:16"
-      );
+      const chosenPreset = getPresetById(data.presetId ?? "");
+      const placement = data.placement ?? null;
 
       setVideo(nextVideo);
-      hasVideoRef.current = true;
       hasManualPositionRef.current = false;
-      placementCacheRef.current = {};
+      placementCacheRef.current = placement ? { "9:16": placement } : {};
       framesCacheRef.current = { "9:16": extracted };
       setFrames(extracted);
-      setQuoteContext(context);
+      setAiPlacement(placement);
+      setQuoteContext(instantContext.trim());
       setQuoteError(null);
       setExportError(null);
       setTrimThumbnails([]);
+
+      setStyle({
+        presetId: chosenPreset.id,
+        aspectRatio: "9:16",
+        filterId: chosenPreset.filterId,
+        fontId: chosenPreset.fontId,
+        textColor: chosenPreset.textColor,
+        backdrop: chosenPreset.backdrop,
+        fontSize: 58,
+        x: placement?.options.center.x ?? 50,
+        y: placement?.options.center.y ?? 26,
+        align: placement?.options.center.align ?? "center",
+      });
+
+      if (Array.isArray(data.quotes) && data.quotes.length > 0) {
+        setAiQuotes(data.quotes);
+        setQuote(data.quotes[0]);
+      } else {
+        setAiQuotes([]);
+        setQuote("");
+      }
 
       const currentVersion = ++analysisVersionRef.current;
       void extractTimelineThumbnails(nextUrl, meta.duration, 8)
@@ -607,70 +597,15 @@ export function RangkaiStudio() {
         })
         .catch(() => undefined);
 
-      // Call unified Instant AI endpoint to pick Preset + Quotes + Placement in 1 shot
-      try {
-        const res = await fetch("/api/ai/instant", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            frames: extracted,
-            context,
-            model: selectedModelRef.current,
-          }),
-        });
-
-        if (res.ok) {
-          const data = (await res.json()) as {
-            presetId?: string;
-            quotes?: string[];
-            placement?: PlacementResult;
-          };
-
-          const chosenPreset = getPresetById(data.presetId ?? "");
-          const placement = data.placement ?? null;
-
-          if (placement) {
-            placementCacheRef.current["9:16"] = placement;
-            setAiPlacement(placement);
-          }
-
-          setStyle({
-            presetId: chosenPreset.id,
-            aspectRatio: "9:16",
-            filterId: chosenPreset.filterId,
-            fontId: chosenPreset.fontId,
-            textColor: chosenPreset.textColor,
-            backdrop: chosenPreset.backdrop,
-            fontSize: 58,
-            x: placement?.options.center.x ?? 50,
-            y: placement?.options.center.y ?? 26,
-            align: placement?.options.center.align ?? "center",
-          });
-
-          if (Array.isArray(data.quotes) && data.quotes.length > 0) {
-            setAiQuotes(data.quotes);
-            setQuote(data.quotes[0]);
-          }
-        }
-      } catch {
-        // Non-fatal: still enter Step 2 cleanly with default preset
-      }
-
-      pushNavState(2, pushedOptimistically);
+      pushScreen("instant-preview");
     } catch (err) {
-      URL.revokeObjectURL(nextUrl);
-      if (pushedOptimistically && typeof window !== "undefined") {
-        skipLeaveConfirmRef.current = true;
-        window.history.back();
-      }
-      setVideoError(
+      setInstantError(
         err instanceof Error
           ? err.message
-          : "Gagal membuka video. Coba pilih video MP4 lain dari galeri."
+          : "Gagal memproses video dengan AI. Silakan coba lagi."
       );
     } finally {
-      setIsLoadingVideo(false);
-      setLoadingLabel(undefined);
+      setIsInstantProcessing(false);
     }
   };
 
@@ -852,6 +787,9 @@ export function RangkaiStudio() {
     if (video?.objectUrl) URL.revokeObjectURL(video.objectUrl);
     if (exportResult?.url) URL.revokeObjectURL(exportResult.url);
     setVideo(null);
+    setInstantFile(null);
+    setInstantContext("");
+    setInstantError(null);
     setFrames([]);
     setTrimThumbnails([]);
     placementCacheRef.current = {};
@@ -866,32 +804,27 @@ export function RangkaiStudio() {
     setExportError(null);
     setProgress(null);
     setActiveTool(null);
-    setStep(1);
-    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
-      skipLeaveConfirmRef.current = true;
-      window.history.go(-historyDepthRef.current);
-      historyDepthRef.current = 0;
-    }
+    stackRef.current = ["home"];
+    setScreenStack(["home"]);
   };
 
   const handleHeaderBack = () => {
-    if (isExporting) return;
-    if (step === 2) {
+    if (isExporting || isInstantProcessing) return;
+    if (screen === "editor") {
       if (activeTool !== null) {
         setActiveTool(null);
-      } else {
-        setShowLeaveConfirm(true);
+        return;
       }
-      return;
+      if (screenStack.length === 2 && screenStack[0] === "home") {
+        setShowLeaveConfirm(true);
+        return;
+      }
     }
-    if (step === 3) {
-      goBackNav(2);
-    }
+    popScreen();
   };
 
-  const handleConfirmLeaveStep2 = () => {
+  const handleConfirmLeaveEditor = () => {
     setShowLeaveConfirm(false);
-    skipLeaveConfirmRef.current = true;
     setQuote("");
     setQuoteContext("");
     setAiQuotes([]);
@@ -899,15 +832,11 @@ export function RangkaiStudio() {
     setStyle(DEFAULT_STYLE);
     setAiPlacement(null);
     setActiveTool(null);
-    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
-      window.history.back();
-      return;
-    }
-    skipLeaveConfirmRef.current = false;
-    setStep(1);
+    stackRef.current = ["home"];
+    setScreenStack(["home"]);
   };
 
-  const isLockedEditor = step === 2 && video !== null;
+  const isLockedEditor = screen === "editor" && video !== null;
 
   return (
     <div
@@ -916,11 +845,11 @@ export function RangkaiStudio() {
       }`}
     >
       <StepHeader
-        step={step}
-        collapsed={step === 2 && activeTool !== null}
-        disableBack={isExporting}
+        screen={screen}
+        collapsed={screen === "editor" && activeTool !== null}
+        disableBack={isExporting || isInstantProcessing}
         onBack={handleHeaderBack}
-        onExport={() => pushNavState(3)}
+        onExport={() => pushScreen("export")}
       />
 
       <main
@@ -930,17 +859,46 @@ export function RangkaiStudio() {
             : "mx-auto w-full max-w-md px-4 pt-4"
         }
       >
-        {step === 1 && (
+        {screen === "home" && (
           <VideoUploadStep
             isLoadingVideo={isLoadingVideo}
-            loadingLabel={loadingLabel}
             videoError={videoError}
             onSelectFile={handleSelectFile}
-            onInstantCreate={handleInstantCreate}
+            onOpenInstantFlow={() => {
+              setInstantError(null);
+              pushScreen("instant-form");
+            }}
           />
         )}
 
-        {step === 2 && video && (
+        {screen === "instant-form" && (
+          <InstantFormStep
+            selectedFile={instantFile}
+            context={instantContext}
+            isProcessing={isInstantProcessing}
+            error={instantError}
+            onSelectFile={(f) => {
+              setInstantFile(f);
+              setInstantError(null);
+            }}
+            onChangeContext={setInstantContext}
+            onSubmit={handleRunInstantAi}
+          />
+        )}
+
+        {screen === "instant-preview" && video && (
+          <InstantPreviewStep
+            video={video}
+            quote={quote}
+            aiQuotes={aiQuotes}
+            style={style}
+            onSelectQuote={handleChangeQuote}
+            onAdjustInEditor={() => pushScreen("editor")}
+            onContinueToExport={() => pushScreen("export")}
+          />
+        )}
+
+        {screen === "editor" && video && (
           <StyleAndQuoteStep
             video={video}
             quote={quote}
@@ -970,7 +928,7 @@ export function RangkaiStudio() {
           />
         )}
 
-        {step === 3 && video && (
+        {screen === "export" && video && (
           <ExportStep
             video={video}
             quote={quote}
@@ -980,7 +938,7 @@ export function RangkaiStudio() {
             exportResult={exportResult}
             exportError={exportError}
             onStartExport={handleStartExport}
-            onBack={() => goBackNav(2)}
+            onBack={popScreen}
             onStartOver={handleStartOver}
           />
         )}
@@ -996,7 +954,7 @@ export function RangkaiStudio() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmLeaveStep2}>
+            <AlertDialogAction onClick={handleConfirmLeaveEditor}>
               Keluar
             </AlertDialogAction>
           </AlertDialogFooter>
