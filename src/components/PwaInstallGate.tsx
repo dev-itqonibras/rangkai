@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Download,
+  ExternalLink,
   Loader2,
   MoreVertical,
   PlusSquare,
@@ -48,6 +49,12 @@ function detectIOS(): boolean {
   return isIOSDevice || isIPadOS;
 }
 
+function detectInAppBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  return /FBAN|FBAV|Instagram|Line\/|WhatsApp|MicroMessenger|; wv\)/i.test(ua);
+}
+
 export function PwaInstallGate({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<"checking" | "standalone" | "browser">(
     "checking"
@@ -55,6 +62,7 @@ export function PwaInstallGate({ children }: { children: React.ReactNode }) {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isIOS, setIsIOS] = useState(false);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
   const [isPrompting, setIsPrompting] = useState(false);
   const [justInstalled, setJustInstalled] = useState(false);
   const [showManualGuide, setShowManualGuide] = useState(false);
@@ -66,6 +74,7 @@ export function PwaInstallGate({ children }: { children: React.ReactNode }) {
 
     updateStandalone();
     setIsIOS(detectIOS());
+    setIsInAppBrowser(detectInAppBrowser());
 
     if (window.__rangkaiInstallPrompt) {
       setDeferredPrompt(window.__rangkaiInstallPrompt);
@@ -173,7 +182,7 @@ export function PwaInstallGate({ children }: { children: React.ReactNode }) {
           </div>
         ) : (
           <div className="flex w-full flex-col items-center gap-3">
-            {!isIOS && (
+            {!isIOS && !isInAppBrowser && (
               <Button
                 type="button"
                 size="lg"
@@ -190,9 +199,42 @@ export function PwaInstallGate({ children }: { children: React.ReactNode }) {
               </Button>
             )}
 
-            {(isIOS || showManualGuide) && (
+            {(isIOS || isInAppBrowser || showManualGuide) && (
               <div className="w-full rounded-lg border border-border bg-card p-3.5 text-left text-xs leading-relaxed text-muted-foreground">
-                {isIOS ? (
+                {isInAppBrowser ? (
+                  <ol className="space-y-2">
+                    <li className="flex items-start gap-2">
+                      <MoreVertical
+                        className="mt-0.5 size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Ketuk ikon{" "}
+                        <strong className="font-medium text-foreground">
+                          titik tiga
+                        </strong>{" "}
+                        di pojok kanan atas layar ini.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <ExternalLink
+                        className="mt-0.5 size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Pilih{" "}
+                        <strong className="font-medium text-foreground">
+                          Buka di Chrome
+                        </strong>{" "}
+                        atau{" "}
+                        <strong className="font-medium text-foreground">
+                          Buka di Browser
+                        </strong>{" "}
+                        untuk memasang rangkai.
+                      </span>
+                    </li>
+                  </ol>
+                ) : isIOS ? (
                   <ol className="space-y-2">
                     <li className="flex items-start gap-2">
                       <Share

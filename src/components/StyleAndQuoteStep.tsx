@@ -478,7 +478,9 @@ export function StyleAndQuoteStep({
       <div
         className={cn(
           "relative shrink-0 overflow-hidden border-t border-border bg-background transition-[height] duration-200 ease-out",
-          isPanelOpen ? "h-[300px]" : "h-[212px]"
+          isPanelOpen
+            ? "h-[calc(300px+env(safe-area-inset-bottom))]"
+            : "h-[calc(212px+env(safe-area-inset-bottom))]"
         )}
       >
         {/* Base Layer: Bottom-Anchored Scrollable Icon Menu */}
@@ -488,7 +490,7 @@ export function StyleAndQuoteStep({
         >
           <nav
             aria-label="Menu edit video"
-            className="flex shrink-0 items-center border-t border-border bg-background px-2 py-2"
+            className="flex shrink-0 items-center border-t border-border bg-background px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
           >
             <div className="relative flex min-w-0 flex-1 items-center">
               <div
@@ -550,13 +552,13 @@ export function StyleAndQuoteStep({
             <>
               {/* Panel Header: Batal + Simpan for Posisi, Title + Close for others */}
               {panelTool === "posisi" ? (
-                <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
+                <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={handleCancelPosition}
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-3.5" aria-hidden="true" />
                     <span>Batal</span>
@@ -570,14 +572,14 @@ export function StyleAndQuoteStep({
                     type="button"
                     size="sm"
                     onClick={handleSavePosition}
-                    className="h-7 px-2.5 text-xs"
+                    className="h-9 px-3 text-xs"
                   >
                     <Check className="size-3.5" aria-hidden="true" />
                     <span>Simpan</span>
                   </Button>
                 </div>
               ) : (
-                <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-4">
+                <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
                   <span className="text-xs font-semibold text-foreground">
                     {TOOL_TITLES[panelTool]}
                   </span>
@@ -587,7 +589,7 @@ export function StyleAndQuoteStep({
                     size="icon"
                     aria-label="Tutup panel"
                     onClick={() => onSelectTool(null)}
-                    className="-mr-2 h-7 w-7 text-muted-foreground hover:text-foreground"
+                    className="-mr-2 h-9 w-9 text-muted-foreground hover:text-foreground"
                   >
                     <X aria-hidden="true" />
                   </Button>
@@ -595,7 +597,7 @@ export function StyleAndQuoteStep({
               )}
 
               {/* Active Panel Body */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
                 {panelTool === "preset" && (
                   <div className="no-scrollbar -mx-1 flex items-start gap-2.5 overflow-x-auto px-1 py-1">
                     {renderPresetCard(DEFAULT_PRESET)}
@@ -702,7 +704,7 @@ export function StyleAndQuoteStep({
                                 quoteContext.trim().length === 0
                               }
                               onClick={onGenerateQuotes}
-                              className="h-8 w-8 shrink-0 rounded-lg"
+                              className="h-9 w-9 shrink-0 rounded-lg"
                             >
                               {isGeneratingQuotes ? (
                                 <Loader2

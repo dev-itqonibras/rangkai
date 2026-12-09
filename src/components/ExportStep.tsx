@@ -99,8 +99,8 @@ export function ExportStep({
         <VideoPreview video={video} quote={quote} style={style} fillHeight />
       </div>
 
-      {/* Fixed-Height Bottom Dock (212px) matching InstantPreview & Editor */}
-      <div className="flex h-[212px] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-4 pt-4">
+      {/* Fixed-Height Bottom Dock (212px + safe area) matching InstantPreview & Editor */}
+      <div className="flex h-[calc(212px+env(safe-area-inset-bottom))] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
         {isExporting && progress ? (
           <div className="flex h-full flex-col justify-center gap-3">
             <div className="flex items-center justify-between gap-2">

@@ -326,7 +326,13 @@ async function exportWithMediaRecorder(
     if (audioCtx && audioCtx.state === "suspended") {
       await audioCtx.resume().catch(() => undefined);
     }
-    await videoEl.play();
+    try {
+      await videoEl.play();
+    } catch {
+      // Android Chrome may block unmuted play() after an async fallback gap
+      videoEl.muted = true;
+      await videoEl.play();
+    }
 
     const drawLoop = () => {
       const vw = videoEl.videoWidth || exportW;

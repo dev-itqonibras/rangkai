@@ -141,7 +141,11 @@ function parseInstantPayload(rawText: string): RawInstantPayload {
   } catch {
     const objMatch = cleaned.match(/\{[\s\S]*\}/);
     if (!objMatch) return {};
-    return JSON.parse(objMatch[0]) as RawInstantPayload;
+    try {
+      return JSON.parse(objMatch[0]) as RawInstantPayload;
+    } catch {
+      return {};
+    }
   }
 }
 

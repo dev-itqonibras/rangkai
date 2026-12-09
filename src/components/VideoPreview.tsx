@@ -504,7 +504,7 @@ export function VideoPreview({
                 size="icon"
                 aria-label={isPlaying ? "Jeda video" : "Putar video"}
                 onClick={togglePlay}
-                className="h-8 w-9 rounded-none text-foreground hover:bg-accent"
+                className="h-9 w-10 rounded-none text-foreground hover:bg-accent"
               >
                 {isPlaying ? (
                   <Pause aria-hidden="true" />
@@ -518,7 +518,7 @@ export function VideoPreview({
                 size="icon"
                 aria-label={isMuted ? "Nyalakan suara" : "Matikan suara"}
                 onClick={toggleMute}
-                className="h-8 w-9 rounded-none text-foreground hover:bg-accent"
+                className="h-9 w-10 rounded-none text-foreground hover:bg-accent"
               >
                 {isMuted ? (
                   <VolumeX aria-hidden="true" />
@@ -545,7 +545,7 @@ export function VideoPreview({
                 size="sm"
                 aria-label={`Ubah rasio video, saat ini ${ratioSpec.label}`}
                 onClick={onCycleAspectRatio}
-                className="h-8 gap-1 rounded-none px-2.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent"
+                className="h-9 gap-1 rounded-none px-2.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent"
               >
                 <Ratio className="size-3.5 text-primary" aria-hidden="true" />
                 <span>{ratioSpec.label}</span>
@@ -557,7 +557,7 @@ export function VideoPreview({
               size="icon"
               aria-label={inFullscreen ? "Keluar layar penuh" : "Layar penuh"}
               onClick={() => setIsFullscreen(!inFullscreen)}
-              className="h-8 w-9 rounded-none text-foreground hover:bg-accent"
+              className="h-9 w-10 rounded-none text-foreground hover:bg-accent"
             >
               {inFullscreen ? (
                 <Minimize2 aria-hidden="true" />
@@ -670,7 +670,7 @@ export function VideoPreview({
           role="dialog"
           aria-modal="true"
           aria-label="Preview video layar penuh"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-black px-4 py-4"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
         >
           <div className="flex w-full max-w-md flex-1 items-center justify-center overflow-hidden">
             <div

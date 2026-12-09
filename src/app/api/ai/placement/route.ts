@@ -129,7 +129,11 @@ function parsePlacementJson(rawText: string): PlacementResult {
   } catch {
     const objMatch = cleaned.match(/\{[\s\S]*\}/);
     if (objMatch) {
-      parsed = JSON.parse(objMatch[0]);
+      try {
+        parsed = JSON.parse(objMatch[0]);
+      } catch {
+        parsed = {};
+      }
     }
   }
 

@@ -171,7 +171,7 @@ export function InstantFormStep({
       </div>
 
       {/* Sticky Bottom Action Bar */}
-      <div className="shrink-0 border-t border-border bg-background px-4 pb-5 pt-3">
+      <div className="shrink-0 border-t border-border bg-background px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
         <Button
           type="button"
           size="lg"
@@ -244,8 +244,8 @@ export function InstantPreviewStep({
         <VideoPreview video={video} quote={quote} style={style} fillHeight />
       </div>
 
-      {/* Fixed-Height Bottom Dock (212px) so preview never resizes between AI & Manual modes */}
-      <div className="flex h-[212px] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-4 pt-3">
+      {/* Fixed-Height Bottom Dock (212px + safe area) so preview never resizes between AI & Manual modes */}
+      <div className="flex h-[calc(212px+env(safe-area-inset-bottom))] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
             {textMode === "ai" ? (
@@ -269,7 +269,7 @@ export function InstantPreviewStep({
               onClick={() =>
                 setTextMode((prev) => (prev === "ai" ? "manual" : "ai"))
               }
-              className="-mr-2 h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+              className="-mr-2 h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
             >
               {textMode === "ai" ? (
                 <>

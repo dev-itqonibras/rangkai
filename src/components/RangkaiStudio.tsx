@@ -521,10 +521,10 @@ export function RangkaiStudio() {
     setIsInstantProcessing(true);
 
     const nextUrl = URL.createObjectURL(instantFile);
+    let urlTransferred = false;
     try {
       const meta = await readVideoMetadata(nextUrl);
       if (meta.duration <= 0) {
-        URL.revokeObjectURL(nextUrl);
         throw new Error("Video tidak memiliki durasi yang valid.");
       }
 
@@ -537,7 +537,6 @@ export function RangkaiStudio() {
       );
 
       if (extracted.length === 0) {
-        URL.revokeObjectURL(nextUrl);
         throw new Error("Gagal membaca cuplikan gambar dari video.");
       }
 
@@ -559,7 +558,6 @@ export function RangkaiStudio() {
       };
 
       if (!res.ok) {
-        URL.revokeObjectURL(nextUrl);
         throw new Error(
           data.error ?? "Gagal memproses video dengan AI. Silakan coba lagi."
         );
@@ -586,6 +584,7 @@ export function RangkaiStudio() {
       const chosenPreset = getPresetById(data.presetId ?? "");
       const placement = data.placement ?? null;
 
+      urlTransferred = true;
       setVideo(nextVideo);
       hasManualPositionRef.current = false;
       placementCacheRef.current = placement ? { "9:16": placement } : {};
@@ -630,6 +629,9 @@ export function RangkaiStudio() {
 
       pushScreen("instant-preview");
     } catch (err) {
+      if (!urlTransferred) {
+        URL.revokeObjectURL(nextUrl);
+      }
       setInstantError(
         err instanceof Error
           ? err.message
@@ -854,15 +856,7 @@ export function RangkaiStudio() {
 
   const handleConfirmLeaveEditor = () => {
     setShowLeaveConfirm(false);
-    setQuote("");
-    setQuoteContext("");
-    setAiQuotes([]);
-    setQuoteError(null);
-    setStyle(DEFAULT_STYLE);
-    setAiPlacement(null);
-    setActiveTool(null);
-    stackRef.current = ["home"];
-    setScreenStack(["home"]);
+    handleStartOver();
   };
 
   const isLockedViewport =

@@ -193,7 +193,7 @@ export function VideoTrimBar({
               onChangeRange(nextStart, trimEnd - nextStart);
             }
           }}
-          className="z-10 flex w-3.5 shrink-0 cursor-ew-resize items-center justify-center rounded-l-sm bg-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="relative z-10 flex w-3.5 shrink-0 cursor-ew-resize items-center justify-center rounded-l-sm bg-primary outline-none before:absolute before:-inset-x-3 before:inset-y-0 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="h-4 w-0.5 rounded-full bg-primary-foreground/80" />
         </div>
@@ -254,7 +254,7 @@ export function VideoTrimBar({
               onChangeRange(nextStart, nextEnd - nextStart);
             }
           }}
-          className="z-10 flex w-3.5 shrink-0 cursor-ew-resize items-center justify-center rounded-r-sm bg-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="relative z-10 flex w-3.5 shrink-0 cursor-ew-resize items-center justify-center rounded-r-sm bg-primary outline-none before:absolute before:-inset-x-3 before:inset-y-0 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="h-4 w-0.5 rounded-full bg-primary-foreground/80" />
         </div>
