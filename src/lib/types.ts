@@ -103,23 +103,22 @@ export interface PresetConfig {
 }
 
 export interface PlacementOption {
-  /** Horizontal center of text block in percentage (0..100) */
+  /** Short Indonesian description of the detected negative space (e.g. "Langit atas", "Ruang kiri") */
+  label: string;
+  /** Horizontal center of text block in percentage (32..68) */
   x: number;
-  /** Vertical center of text block in percentage (0..100) */
-  y: number;
-  align: TextAlignOption;
-}
-
-export type PlacementPresetKey = "left" | "center" | "right";
-
-export interface PlacementResult {
-  /** Default active anchor (center-prioritized) */
-  x: number;
+  /** Vertical center of text block in percentage (16..74) */
   y: number;
   align: TextAlignOption;
   textColor: string;
   hasShadow: boolean;
-  options: Record<PlacementPresetKey, PlacementOption>;
+}
+
+export type PlacementOptionIndex = 0 | 1 | 2;
+
+export interface PlacementResult {
+  /** 3 AI-detected positions: [0] = Opsi 1 (default, prefers centered), [1] = Opsi 2, [2] = Opsi 3 */
+  options: [PlacementOption, PlacementOption, PlacementOption];
 }
 
 export interface TextStyleState {

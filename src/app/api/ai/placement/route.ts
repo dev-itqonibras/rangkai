@@ -1,113 +1,152 @@
 import { NextResponse } from "next/server";
 import {
   callGroqChat,
-  DEFAULT_GROQ_VISION_MODEL,
-  isVisionModel,
+  resolveGroqVisionModel,
   sanitizeModelId,
   type GroqContentPart,
 } from "@/lib/ai-models";
 import { checkRateLimit, getClientIp, validateFrames } from "@/lib/rate-limit";
-import type { PlacementResult } from "@/lib/types";
+import type {
+  PlacementOption,
+  PlacementResult,
+  TextAlignOption,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 
-const PLACEMENT_SYSTEM_PROMPT = `Kamu adalah pengarah visual untuk video vertikal 9:16 (Instagram Reels / YouTube Shorts).
-Analisis gambar frame video 9:16 yang diberikan dan tentukan ketinggian vertikal terbaik (y dalam persen 16 sampai 72) untuk menaruh teks quote agar:
-1. Tidak menutupi objek utama, wajah manusia, atau titik fokus penting.
-2. Menghindari area 20% terbawah (y > 72) karena area caption video, dan hindari 12% paling atas (y < 16).
-3. TIDAK PERLU menghindari area tombol like/komentar di sisi kanan.
-4. Prioritas utama adalah posisi TENGAH (centerY), namun berikan juga ketinggian terbaik untuk opsi rata kiri (leftY) dan rata kanan (rightY).
-5. Pilih warna teks paling kontras: "#FFFFFF" jika latar gelap/sedang, atau "#1A1A1A" jika latar sangat terang/putih bersih.
-6. Tentukan hasShadow = true jika latar di belakang teks bertekstur ramai atau kontrasnya sedang.
+const PLACEMENT_SYSTEM_PROMPT = `Kamu adalah pengarah fotografi dan tata letak teks untuk video vertikal.
+Analisis gambar frame video dengan teliti:
+1. DETEKSI dulu posisi WAJAH manusia, orang, atau objek utama. DILARANG KERAS menaruh teks menutupi wajah atau objek utama.
+2. CARI RUANG KOSONG (negative space) yang tenang dan bersih: seperti langit, dinding polos, bayangan, lantai, atau area blur.
+3. Hindari area 20% terbawah (y > 74, area caption) dan 12% paling atas (y < 16).
+4. Berikan TEPAT 3 opsi posisi yang BERBEDA lokasi:
+   - Opsi 1 (index 0, UTAMA): Prioritaskan posisi TENGAH (x = 50, align = "center"), tapi BEBAS memilih ketinggian y (16..72, bisa atas seperti langit, tengah, atau bawah-aman) di mana ruang paling kosong berada.
+   - Opsi 2 & Opsi 3 (index 1 & 2): BEBAS pilih 2 ruang kosong terbaik lainnya di gambar (boleh kiri align "left" x 36..44, kanan align "right" x 56..64, atau tengah di ketinggian berbeda).
+5. Untuk setiap opsi, berikan:
+   - "label": 2 sampai 3 kata bahasa Indonesia yang menjelaskan area kosongnya (contoh: "Langit atas", "Ruang kiri", "Dinding polos", "Sudut kanan", "Area bawah")
+   - "x": angka 34 sampai 66
+   - "y": angka 16 sampai 74
+   - "align": "left" | "center" | "right" (selaras dengan posisi x)
+   - "textColor": "#FFFFFF" jika latar gelap/sedang, atau "#1A1A1A" jika latar sangat terang/putih
+   - "hasShadow": boolean
 
-Kembalikan HANYA JSON terstruktur dengan format:
+Kembalikan HANYA JSON object persis dengan format:
 {
-  "centerY": 26,
-  "leftY": 28,
-  "rightY": 28,
-  "textColor": "#FFFFFF",
-  "hasShadow": true
-}
-Keterangan: centerY, leftY, rightY berupa angka 16 sampai 72, textColor "#FFFFFF" atau "#1A1A1A", hasShadow boolean.`;
+  "options": [
+    { "label": "Langit atas", "x": 50, "y": 22, "align": "center", "textColor": "#FFFFFF", "hasShadow": true },
+    { "label": "Ruang kiri", "x": 42, "y": 32, "align": "left", "textColor": "#FFFFFF", "hasShadow": true },
+    { "label": "Sudut kanan", "x": 58, "y": 66, "align": "right", "textColor": "#FFFFFF", "hasShadow": true }
+  ]
+}`;
+
+const DEFAULT_OPTIONS: [PlacementOption, PlacementOption, PlacementOption] = [
+  {
+    label: "Tengah atas",
+    x: 50,
+    y: 24,
+    align: "center",
+    textColor: "#FFFFFF",
+    hasShadow: true,
+  },
+  {
+    label: "Ruang kiri",
+    x: 42,
+    y: 34,
+    align: "left",
+    textColor: "#FFFFFF",
+    hasShadow: true,
+  },
+  {
+    label: "Tengah bawah",
+    x: 50,
+    y: 68,
+    align: "center",
+    textColor: "#FFFFFF",
+    hasShadow: true,
+  },
+];
 
 const DEFAULT_PLACEMENT: PlacementResult = {
-  x: 50,
-  y: 26,
-  align: "center",
-  textColor: "#FFFFFF",
-  hasShadow: true,
-  options: {
-    center: { x: 50, y: 26, align: "center" },
-    left: { x: 43, y: 28, align: "left" },
-    right: { x: 57, y: 28, align: "right" },
-  },
+  options: DEFAULT_OPTIONS,
 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-interface RawPlacementPayload {
-  centerY?: number;
-  leftY?: number;
-  rightY?: number;
-  y?: number;
-  textColor?: string;
-  hasShadow?: boolean;
-}
+function normalizeOption(
+  raw: unknown,
+  fallback: PlacementOption,
+  preferCenter = false
+): PlacementOption {
+  if (!raw || typeof raw !== "object") return fallback;
+  const obj = raw as Record<string, unknown>;
 
-function normalizePlacement(raw: RawPlacementPayload): PlacementResult {
-  const baseY =
-    typeof raw.centerY === "number" && Number.isFinite(raw.centerY)
-      ? Math.round(clamp(raw.centerY, 16, 72))
-      : typeof raw.y === "number" && Number.isFinite(raw.y)
-        ? Math.round(clamp(raw.y, 16, 72))
-        : DEFAULT_PLACEMENT.y;
+  const align: TextAlignOption = preferCenter
+    ? "center"
+    : obj.align === "left" || obj.align === "right" || obj.align === "center"
+      ? obj.align
+      : fallback.align;
 
-  const leftY =
-    typeof raw.leftY === "number" && Number.isFinite(raw.leftY)
-      ? Math.round(clamp(raw.leftY, 16, 72))
-      : baseY;
+  const rawX =
+    typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : fallback.x;
+  const x = preferCenter
+    ? 50
+    : align === "left"
+      ? Math.round(clamp(rawX, 36, 46))
+      : align === "right"
+        ? Math.round(clamp(rawX, 54, 64))
+        : Math.round(clamp(rawX, 44, 56));
 
-  const rightY =
-    typeof raw.rightY === "number" && Number.isFinite(raw.rightY)
-      ? Math.round(clamp(raw.rightY, 16, 72))
-      : baseY;
+  const y =
+    typeof obj.y === "number" && Number.isFinite(obj.y)
+      ? Math.round(clamp(obj.y, 16, 74))
+      : fallback.y;
 
   const textColor =
-    raw.textColor === "#1A1A1A" || raw.textColor === "#FFFFFF"
-      ? raw.textColor
-      : "#FFFFFF";
+    obj.textColor === "#1A1A1A" || obj.textColor === "#FFFFFF"
+      ? obj.textColor
+      : fallback.textColor;
 
   const hasShadow =
-    typeof raw.hasShadow === "boolean" ? raw.hasShadow : true;
+    typeof obj.hasShadow === "boolean" ? obj.hasShadow : fallback.hasShadow;
 
-  return {
-    x: 50,
-    y: baseY,
-    align: "center",
-    textColor,
-    hasShadow,
-    options: {
-      center: { x: 50, y: baseY, align: "center" },
-      left: { x: 43, y: leftY, align: "left" },
-      right: { x: 57, y: rightY, align: "right" },
-    },
-  };
+  const rawLabel = typeof obj.label === "string" ? obj.label.trim() : "";
+  const label = rawLabel.length > 0 ? rawLabel.slice(0, 22) : fallback.label;
+
+  return { label, x, y, align, textColor, hasShadow };
 }
 
-function parsePlacementJson(rawText: string): RawPlacementPayload {
+function parsePlacementJson(rawText: string): PlacementResult {
   const cleaned = rawText
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
+
+  let parsed: unknown = {};
   try {
-    return JSON.parse(cleaned) as RawPlacementPayload;
+    parsed = JSON.parse(cleaned);
   } catch {
     const objMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (!objMatch) return {};
-    return JSON.parse(objMatch[0]) as RawPlacementPayload;
+    if (objMatch) {
+      parsed = JSON.parse(objMatch[0]);
+    }
   }
+
+  const rawOptions =
+    parsed &&
+    typeof parsed === "object" &&
+    Array.isArray((parsed as { options?: unknown }).options)
+      ? ((parsed as { options: unknown[] }).options)
+      : [];
+
+  return {
+    options: [
+      normalizeOption(rawOptions[0], DEFAULT_OPTIONS[0], true),
+      normalizeOption(rawOptions[1], DEFAULT_OPTIONS[1], false),
+      normalizeOption(rawOptions[2], DEFAULT_OPTIONS[2], false),
+    ],
+  };
 }
 
 export async function POST(request: Request) {
@@ -143,9 +182,13 @@ export async function POST(request: Request) {
   }
 
   const requestedModel = sanitizeModelId(body.model);
-  const activeModel = isVisionModel(requestedModel)
-    ? requestedModel
-    : DEFAULT_GROQ_VISION_MODEL;
+  const activeModel = await resolveGroqVisionModel(apiKey, requestedModel);
+  if (!activeModel) {
+    return NextResponse.json({
+      placement: DEFAULT_PLACEMENT,
+      fallback: true,
+    });
+  }
 
   const { frames, error: frameError } = validateFrames(body.frames);
   if (frameError || frames.length === 0) {
@@ -163,8 +206,8 @@ export async function POST(request: Request) {
       })
     ),
     {
+      text: "Deteksi posisi wajah/objek utama dan temukan 3 ruang kosong terbaik (Opsi 1 prioritas tengah, Opsi 2 & 3 bebas di ruang kosong lain seperti langit/dinding/kiri/kanan). Kembalikan HANYA JSON.",
       type: "text",
-      text: "Analisis komposisi frame 9:16 ini dan berikan ketinggian y terbaik (hindari 20% bawah area caption & wajah/objek utama) untuk posisi tengah (prioritas), kiri, dan kanan dalam format JSON.",
     },
   ];
 
@@ -176,14 +219,12 @@ export async function POST(request: Request) {
         { role: "system", content: PLACEMENT_SYSTEM_PROMPT },
         { role: "user", content: contentParts },
       ],
-      temperature: 0.2,
-      jsonObject: true,
-      maxTokens: 220,
+      temperature: 0.25,
+      jsonObject: false,
+      maxTokens: 450,
     });
 
-    const parsed = parsePlacementJson(rawText);
-    const placement = normalizePlacement(parsed);
-
+    const placement = parsePlacementJson(rawText);
     return NextResponse.json({ placement, fallback: false, model: activeModel });
   } catch (err) {
     console.error(`[/api/ai/placement] Groq error (model=${activeModel}):`, err);

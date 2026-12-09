@@ -10,8 +10,7 @@ export const DEFAULT_GROQ_MODEL =
   process.env.GROQ_DEFAULT_MODEL?.trim() || "openai/gpt-oss-120b";
 
 export const DEFAULT_GROQ_VISION_MODEL =
-  process.env.GROQ_VISION_MODEL?.trim() ||
-  "meta-llama/llama-4-scout-17b-16e-instruct";
+  process.env.GROQ_VISION_MODEL?.trim() || "qwen/qwen3.8-27b";
 
 export const FALLBACK_AI_MODELS: AiModelOption[] = [
   {
@@ -20,14 +19,14 @@ export const FALLBACK_AI_MODELS: AiModelOption[] = [
     supportsVision: false,
   },
   {
-    id: "meta-llama/llama-4-scout-17b-16e-instruct",
-    name: "Llama 4 Scout (Vision)",
+    id: "qwen/qwen3.8-27b",
+    name: "Qwen 3.8 27B (Vision)",
     supportsVision: true,
   },
   {
-    id: "meta-llama/llama-4-maverick-17b-128e-instruct",
-    name: "Llama 4 Maverick (Vision)",
-    supportsVision: true,
+    id: "openai/gpt-oss-20b",
+    name: "GPT-OSS 20B",
+    supportsVision: false,
   },
   {
     id: "llama-3.3-70b-versatile",
@@ -58,9 +57,14 @@ const EXCLUDED_MODEL_PATTERNS = [
 export function isVisionModel(id: string): boolean {
   const lower = id.toLowerCase();
   return (
+    lower.includes("qwen3.8") ||
+    lower.includes("qwen3.5") ||
+    lower.includes("-vl") ||
+    lower.includes("vision") ||
     lower.includes("llama-4-scout") ||
     lower.includes("llama-4-maverick") ||
-    lower.includes("vision")
+    lower.includes("pixtral") ||
+    lower.includes("llava")
   );
 }
 
@@ -75,8 +79,7 @@ export function formatGroqModelName(id: string): string {
   const knownNames: Record<string, string> = {
     "gpt-oss-120b": "GPT-OSS 120B",
     "gpt-oss-20b": "GPT-OSS 20B",
-    "llama-4-scout-17b-16e-instruct": "Llama 4 Scout",
-    "llama-4-maverick-17b-128e-instruct": "Llama 4 Maverick",
+    "qwen3.8-27b": "Qwen 3.8 27B",
     "llama-3.3-70b-versatile": "Llama 3.3 70B Versatile",
     "llama-3.1-8b-instant": "Llama 3.1 8B Instant",
   };
@@ -202,6 +205,61 @@ export async function callGroqChat(params: {
     choices?: Array<{ message?: { content?: string } }>;
   };
   return data.choices?.[0]?.message?.content?.trim() ?? "";
+}
+
+let cachedActiveVisionModel: { expiresAt: number; modelId: string | null } | null = null;
+
+/**
+ * Dynamically discovers an active Vision-capable model on the user's Groq account
+ * so retired model IDs never break Vision requests.
+ */
+export async function resolveGroqVisionModel(
+  apiKey: string,
+  preferredModel?: string
+): Promise<string | null> {
+  if (preferredModel && isVisionModel(preferredModel)) {
+    return preferredModel;
+  }
+
+  if (cachedActiveVisionModel && Date.now() < cachedActiveVisionModel.expiresAt) {
+    return cachedActiveVisionModel.modelId;
+  }
+
+  try {
+    const res = await fetch(`${GROQ_API_BASE}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const payload = (await res.json()) as {
+        data?: Array<{ id?: string; active?: boolean }>;
+      };
+      const activeIds = (payload.data ?? [])
+        .filter((m) => m.id && m.active !== false && isEligibleGroqModel(m.id))
+        .map((m) => m.id!.trim());
+
+      const envVision = process.env.GROQ_VISION_MODEL?.trim();
+      if (envVision && activeIds.includes(envVision)) {
+        cachedActiveVisionModel = {
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          modelId: envVision,
+        };
+        return envVision;
+      }
+
+      const discoveredVision = activeIds.find((id) => isVisionModel(id)) ?? null;
+      cachedActiveVisionModel = {
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        modelId: discoveredVision,
+      };
+      return discoveredVision;
+    }
+  } catch {
+    // Fall through cleanly
+  }
+
+  return null;
 }
 
 export function formatGroqErrorMessage(err: unknown): {

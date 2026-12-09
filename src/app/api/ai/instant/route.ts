@@ -1,15 +1,19 @@
 import { NextResponse } from "next/server";
 import {
   callGroqChat,
-  DEFAULT_GROQ_VISION_MODEL,
+  DEFAULT_GROQ_MODEL,
   formatGroqErrorMessage,
-  isVisionModel,
+  resolveGroqVisionModel,
   sanitizeModelId,
   type GroqContentPart,
 } from "@/lib/ai-models";
 import { PRESETS } from "@/lib/presets";
 import { checkRateLimit, getClientIp, validateFrames } from "@/lib/rate-limit";
-import type { PlacementResult } from "@/lib/types";
+import type {
+  PlacementOption,
+  PlacementResult,
+  TextAlignOption,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -29,19 +33,20 @@ Amati cuplikan frame video 9:16 dan cerita singkat pengguna (jika ada), lalu lak
    - DILARANG kaku/klise motivasi, tanda seru berlebihan (!!!), huruf kapital semua, hashtag, atau emoji.
    - Panjang WAJIB 6 sampai 15 kata per quote.
 
-3. TENTUKAN KETINGGIAN TEKS (y antara 16 sampai 72) agar tidak menutupi wajah/objek utama dan menghindari 20% area bawah (caption):
-   - centerY (prioritas utama tengah), leftY (opsi kiri), rightY (opsi kanan)
-   - textColor ("#FFFFFF" atau "#1A1A1A") dan hasShadow (boolean)
+3. DETEKSI WAJAH/OBJEK UTAMA & TEMUKAN 3 RUANG KOSONG (negative space seperti langit, dinding polos, area tenang) untuk menaruh teks tanpa menutupi wajah/objek dan hindari 20% terbawah (area caption):
+   - Opsi 1 (index 0, UTAMA): Prioritaskan TENGAH (x=50, align="center"), bebas pilih ketinggian y (16..72) di ruang paling kosong.
+   - Opsi 2 & 3 (index 1 & 2): Bebas pilih 2 ruang kosong alternatif terbaik (kiri align "left" x 36..44, kanan align "right" x 56..64, atau ketinggian tengah lain).
+   - Setiap opsi punya: "label" (2-3 kata area kosong, misal "Langit atas", "Ruang kiri"), "x" (34..66), "y" (16..74), "align", "textColor" ("#FFFFFF" atau "#1A1A1A"), "hasShadow" (boolean).
 
 Kembalikan HANYA JSON object persis dengan format:
 {
   "presetId": "warm-tenang",
   "quotes": ["quote 1", "quote 2", "quote 3"],
-  "centerY": 26,
-  "leftY": 28,
-  "rightY": 28,
-  "textColor": "#FFFFFF",
-  "hasShadow": true
+  "options": [
+    { "label": "Langit atas", "x": 50, "y": 22, "align": "center", "textColor": "#FFFFFF", "hasShadow": true },
+    { "label": "Ruang kiri", "x": 42, "y": 34, "align": "left", "textColor": "#FFFFFF", "hasShadow": true },
+    { "label": "Area bawah", "x": 50, "y": 68, "align": "center", "textColor": "#FFFFFF", "hasShadow": true }
+  ]
 }`;
 
 function clamp(value: number, min: number, max: number): number {
@@ -60,11 +65,70 @@ function sanitizeQuote(raw: string): string {
 interface RawInstantPayload {
   presetId?: unknown;
   quotes?: unknown;
-  centerY?: unknown;
-  leftY?: unknown;
-  rightY?: unknown;
-  textColor?: unknown;
-  hasShadow?: unknown;
+  options?: unknown;
+}
+
+const FALLBACK_OPTIONS: [PlacementOption, PlacementOption, PlacementOption] = [
+  {
+    label: "Tengah atas",
+    x: 50,
+    y: 24,
+    align: "center",
+    textColor: "#FFFFFF",
+    hasShadow: true,
+  },
+  {
+    label: "Ruang kiri",
+    x: 42,
+    y: 34,
+    align: "left",
+    textColor: "#FFFFFF",
+    hasShadow: true,
+  },
+  {
+    label: "Tengah bawah",
+    x: 50,
+    y: 68,
+    align: "center",
+    textColor: "#FFFFFF",
+    hasShadow: true,
+  },
+];
+
+function normalizeOption(
+  raw: unknown,
+  fallback: PlacementOption,
+  preferCenter = false
+): PlacementOption {
+  if (!raw || typeof raw !== "object") return fallback;
+  const obj = raw as Record<string, unknown>;
+  const align: TextAlignOption = preferCenter
+    ? "center"
+    : obj.align === "left" || obj.align === "right" || obj.align === "center"
+      ? obj.align
+      : fallback.align;
+  const rawX =
+    typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : fallback.x;
+  const x = preferCenter
+    ? 50
+    : align === "left"
+      ? Math.round(clamp(rawX, 36, 46))
+      : align === "right"
+        ? Math.round(clamp(rawX, 54, 64))
+        : Math.round(clamp(rawX, 44, 56));
+  const y =
+    typeof obj.y === "number" && Number.isFinite(obj.y)
+      ? Math.round(clamp(obj.y, 16, 74))
+      : fallback.y;
+  const textColor =
+    obj.textColor === "#1A1A1A" || obj.textColor === "#FFFFFF"
+      ? obj.textColor
+      : fallback.textColor;
+  const hasShadow =
+    typeof obj.hasShadow === "boolean" ? obj.hasShadow : fallback.hasShadow;
+  const rawLabel = typeof obj.label === "string" ? obj.label.trim() : "";
+  const label = rawLabel.length > 0 ? rawLabel.slice(0, 22) : fallback.label;
+  return { label, x, y, align, textColor, hasShadow };
 }
 
 function parseInstantPayload(rawText: string): RawInstantPayload {
@@ -118,10 +182,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const requestedModel = sanitizeModelId(body.model, DEFAULT_GROQ_VISION_MODEL);
-  const activeModel = isVisionModel(requestedModel)
-    ? requestedModel
-    : DEFAULT_GROQ_VISION_MODEL;
+  const requestedModel = sanitizeModelId(body.model, DEFAULT_GROQ_MODEL);
+  const visionModel = await resolveGroqVisionModel(apiKey, requestedModel);
 
   const contextText =
     typeof body.context === "string" ? body.context.trim().slice(0, 280) : "";
@@ -134,9 +196,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const userPrompt = contextText
+  const visionPrompt = contextText
     ? `Cerita singkat pengguna: "${contextText}". Amati cuplikan video terlampir, lalu pilih preset terbaik, buatkan 3 quote bahasa Indonesia yang estetik, dan tentukan posisi teks terbaik dalam format JSON.`
     : "Amati suasana, cahaya, dan momen dari cuplikan video terlampir. Pilih preset terbaik, buatkan 3 quote bahasa Indonesia yang estetik, dan tentukan posisi teks terbaik dalam format JSON.";
+
+  const textOnlyPrompt = contextText
+    ? `Cerita singkat pengguna tentang videonya: "${contextText}". Pilih preset terbaik dari daftar yang sesuai suasana cerita tersebut, buatkan 3 quote bahasa Indonesia yang estetik, dan tentukan posisi teks aman (y antara 22 sampai 36) dalam format JSON.`
+    : "Pengguna mengunggah video momen harian yang tenang. Pilih preset terbaik yang hangat dan estetik, buatkan 3 quote bahasa Indonesia reflektif dan dewasa, dan tentukan posisi teks aman (y antara 22 sampai 32) dalam format JSON.";
 
   const contentParts: GroqContentPart[] = [
     ...frames.map(
@@ -145,21 +211,59 @@ export async function POST(request: Request) {
         image_url: { url: `data:${frame.mimeType};base64,${frame.data}` },
       })
     ),
-    { type: "text", text: userPrompt },
+    { type: "text", text: visionPrompt },
   ];
 
+  let activeModel = visionModel ?? requestedModel;
+
   try {
-    const rawText = await callGroqChat({
-      apiKey,
-      model: activeModel,
-      messages: [
-        { role: "system", content: INSTANT_SYSTEM_PROMPT },
-        { role: "user", content: contentParts },
-      ],
-      temperature: 0.7,
-      jsonObject: true,
-      maxTokens: 600,
-    });
+    let rawText = "";
+    if (visionModel) {
+      try {
+        activeModel = visionModel;
+        rawText = await callGroqChat({
+          apiKey,
+          model: visionModel,
+          messages: [
+            { role: "system", content: INSTANT_SYSTEM_PROMPT },
+            { role: "user", content: contentParts },
+          ],
+          temperature: 0.7,
+          jsonObject: false,
+          maxTokens: 900,
+        });
+      } catch (visionErr) {
+        console.warn(
+          `[/api/ai/instant] Vision model (${visionModel}) gagal, fallback ke ${requestedModel}:`,
+          visionErr
+        );
+        activeModel = requestedModel;
+        rawText = await callGroqChat({
+          apiKey,
+          model: requestedModel,
+          messages: [
+            { role: "system", content: INSTANT_SYSTEM_PROMPT },
+            { role: "user", content: textOnlyPrompt },
+          ],
+          temperature: 0.75,
+          jsonObject: true,
+          maxTokens: 1500,
+        });
+      }
+    } else {
+      activeModel = requestedModel;
+      rawText = await callGroqChat({
+        apiKey,
+        model: requestedModel,
+        messages: [
+          { role: "system", content: INSTANT_SYSTEM_PROMPT },
+          { role: "user", content: textOnlyPrompt },
+        ],
+        temperature: 0.75,
+        jsonObject: true,
+        maxTokens: 1500,
+      });
+    }
 
     const parsed = parseInstantPayload(rawText);
 
@@ -177,37 +281,13 @@ export async function POST(request: Request) {
           .slice(0, 3)
       : [];
 
-    const centerY =
-      typeof parsed.centerY === "number" && Number.isFinite(parsed.centerY)
-        ? Math.round(clamp(parsed.centerY, 16, 72))
-        : 26;
-    const leftY =
-      typeof parsed.leftY === "number" && Number.isFinite(parsed.leftY)
-        ? Math.round(clamp(parsed.leftY, 16, 72))
-        : centerY;
-    const rightY =
-      typeof parsed.rightY === "number" && Number.isFinite(parsed.rightY)
-        ? Math.round(clamp(parsed.rightY, 16, 72))
-        : centerY;
-
-    const textColor =
-      parsed.textColor === "#1A1A1A" || parsed.textColor === "#FFFFFF"
-        ? parsed.textColor
-        : "#FFFFFF";
-    const hasShadow =
-      typeof parsed.hasShadow === "boolean" ? parsed.hasShadow : true;
-
+    const rawOptions = Array.isArray(parsed.options) ? parsed.options : [];
     const placement: PlacementResult = {
-      x: 50,
-      y: centerY,
-      align: "center",
-      textColor,
-      hasShadow,
-      options: {
-        center: { x: 50, y: centerY, align: "center" },
-        left: { x: 43, y: leftY, align: "left" },
-        right: { x: 57, y: rightY, align: "right" },
-      },
+      options: [
+        normalizeOption(rawOptions[0], FALLBACK_OPTIONS[0], true),
+        normalizeOption(rawOptions[1], FALLBACK_OPTIONS[1], false),
+        normalizeOption(rawOptions[2], FALLBACK_OPTIONS[2], false),
+      ],
     };
 
     return NextResponse.json({

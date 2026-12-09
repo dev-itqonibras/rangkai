@@ -22,7 +22,7 @@ import {
   MAX_VIDEO_DURATION_SEC,
   type AspectRatioId,
   type ExportResult,
-  type PlacementPresetKey,
+  type PlacementOptionIndex,
   type PlacementResult,
   type PresetConfig,
   type RenderProgress,
@@ -287,23 +287,20 @@ export function RangkaiStudio() {
   }, [exportResult?.url]);
 
   const applyPlacement = useCallback(
-    (placement: PlacementResult, key: PlacementPresetKey = "center") => {
-      const target = placement.options?.[key] ?? {
-        x: placement.x,
-        y: placement.y,
-        align: placement.align,
-      };
+    (placement: PlacementResult, index: PlacementOptionIndex = 0) => {
+      const target = placement.options[index] ?? placement.options[0];
+      if (!target) return;
       setStyle((prev) => ({
         ...prev,
         x: target.x,
         y: target.y,
         align: target.align,
         textColor:
-          prev.backdrop === "outline" ? prev.textColor : placement.textColor,
+          prev.backdrop === "outline" ? prev.textColor : target.textColor,
         backdrop:
           prev.backdrop === "soft-box" || prev.backdrop === "outline"
             ? prev.backdrop
-            : placement.hasShadow
+            : target.hasShadow
               ? "shadow"
               : "none",
       }));
@@ -312,20 +309,21 @@ export function RangkaiStudio() {
   );
 
   const handleSelectAiPosition = useCallback(
-    (key: PlacementPresetKey) => {
+    (index: PlacementOptionIndex) => {
       hasManualPositionRef.current = false;
       if (aiPlacement) {
-        applyPlacement(aiPlacement, key);
+        applyPlacement(aiPlacement, index);
       } else {
-        const fallbackMap: Record<
-          PlacementPresetKey,
-          { x: number; y: number; align: TextStyleState["align"] }
-        > = {
-          center: { x: 50, y: 26, align: "center" },
-          left: { x: 43, y: 28, align: "left" },
-          right: { x: 57, y: 28, align: "right" },
-        };
-        const target = fallbackMap[key];
+        const fallbackList: Array<{
+          x: number;
+          y: number;
+          align: TextStyleState["align"];
+        }> = [
+          { x: 50, y: 24, align: "center" },
+          { x: 42, y: 34, align: "left" },
+          { x: 50, y: 68, align: "center" },
+        ];
+        const target = fallbackList[index] ?? fallbackList[0];
         setStyle((prev) => ({
           ...prev,
           x: target.x,
@@ -567,6 +565,7 @@ export function RangkaiStudio() {
       setExportError(null);
       setTrimThumbnails([]);
 
+      const primaryOption = placement?.options[0];
       setStyle({
         presetId: chosenPreset.id,
         aspectRatio: "9:16",
@@ -575,9 +574,9 @@ export function RangkaiStudio() {
         textColor: chosenPreset.textColor,
         backdrop: chosenPreset.backdrop,
         fontSize: 58,
-        x: placement?.options.center.x ?? 50,
-        y: placement?.options.center.y ?? 26,
-        align: placement?.options.center.align ?? "center",
+        x: primaryOption?.x ?? 50,
+        y: primaryOption?.y ?? 24,
+        align: primaryOption?.align ?? "center",
       });
 
       if (Array.isArray(data.quotes) && data.quotes.length > 0) {

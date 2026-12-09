@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   callGroqChat,
-  DEFAULT_GROQ_VISION_MODEL,
+  DEFAULT_GROQ_MODEL,
   formatGroqErrorMessage,
   GroqApiError,
   isVisionModel,
+  resolveGroqVisionModel,
   sanitizeModelId,
   type GroqContentPart,
 } from "@/lib/ai-models";
@@ -123,10 +124,13 @@ export async function POST(request: Request) {
     );
   }
 
-  // If user left text empty, we must use a Vision model to read the video frame(s)
+  // If user left text empty, prefer an active Vision model to read the video frame(s)
   let activeModel = requestedModel;
   if (!contextText && !isVisionModel(activeModel)) {
-    activeModel = DEFAULT_GROQ_VISION_MODEL;
+    const discoveredVision = await resolveGroqVisionModel(apiKey);
+    if (discoveredVision) {
+      activeModel = discoveredVision;
+    }
   }
 
   const buildMessages = (targetModel: string) => {
@@ -137,7 +141,9 @@ export async function POST(request: Request) {
             ? " Perhatikan juga suasana dari cuplikan video terlampir."
             : ""
         } Buatkan 3 pilihan quote bahasa Indonesia yang estetik dan berbeda nuansanya (reflektif, syukur/hangat, dan tenang/puitis). Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`
-      : `Amati suasana, cahaya, dan momen dari cuplikan video terlampir. Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan sangat cocok dengan momen di video ini. Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`;
+      : canAttachImages
+        ? `Amati suasana, cahaya, dan momen dari cuplikan video terlampir. Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan sangat cocok dengan momen di video ini. Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`
+        : `Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan hangat untuk video momen harian di Reels. Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`;
 
     const userContent: string | GroqContentPart[] = canAttachImages
       ? [
@@ -172,10 +178,10 @@ export async function POST(request: Request) {
       const canFallback =
         firstErr instanceof GroqApiError &&
         (firstErr.status === 404 || firstErr.status === 400) &&
-        activeModel !== DEFAULT_GROQ_VISION_MODEL;
+        activeModel !== DEFAULT_GROQ_MODEL;
 
       if (canFallback) {
-        activeModel = DEFAULT_GROQ_VISION_MODEL;
+        activeModel = DEFAULT_GROQ_MODEL;
         rawText = await callGroqChat({
           apiKey,
           model: activeModel,

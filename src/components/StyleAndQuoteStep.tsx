@@ -39,7 +39,7 @@ import {
   MAX_VIDEO_DURATION_SEC,
   type FilterId,
   type FontId,
-  type PlacementPresetKey,
+  type PlacementOptionIndex,
   type PlacementResult,
   type PresetConfig,
   type TextAlignOption,
@@ -93,7 +93,7 @@ interface StyleAndQuoteStepProps {
   onSelectModel: (modelId: string) => void;
   onGenerateQuotes: () => void;
   onUpdateStyle: (partial: Partial<TextStyleState>) => void;
-  onSelectAiPosition: (key: PlacementPresetKey) => void;
+  onSelectAiPosition: (index: PlacementOptionIndex) => void;
   onCycleAspectRatio: () => void;
 }
 
@@ -102,12 +102,6 @@ function formatDuration(sec: number): string {
   const mins = Math.floor(safe / 60);
   const rem = safe % 60;
   return `${mins}:${rem.toString().padStart(2, "0")}`;
-}
-
-function describeVerticalZone(y: number): string {
-  if (y < 36) return "Atas";
-  if (y <= 58) return "Tengah";
-  return "Bawah";
 }
 
 export function StyleAndQuoteStep({
@@ -877,27 +871,25 @@ export function StyleAndQuoteStep({
                         <span>Atur Posisi dengan AI</span>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { key: "left", label: "AI Kiri" },
-                            { key: "center", label: "AI Tengah" },
-                            { key: "right", label: "AI Kanan" },
-                          ] as { key: PlacementPresetKey; label: string }[]
-                        ).map(({ key, label }) => {
-                          const opt = aiPlacement?.options[key];
+                        {([0, 1, 2] as PlacementOptionIndex[]).map((idx) => {
+                          const opt = aiPlacement?.options[idx];
                           const isMatch =
                             opt !== undefined &&
                             style.x === opt.x &&
                             style.y === opt.y &&
                             style.align === opt.align;
-                          const zoneLabel = opt
-                            ? describeVerticalZone(opt.y)
-                            : "Atas";
+                          const subLabel =
+                            opt?.label ??
+                            (idx === 0
+                              ? "Default"
+                              : idx === 1
+                                ? "Alternatif"
+                                : "Alternatif");
                           return (
                             <button
-                              key={key}
+                              key={idx}
                               type="button"
-                              onClick={() => onSelectAiPosition(key)}
+                              onClick={() => onSelectAiPosition(idx)}
                               className={cn(
                                 "flex flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center transition-colors",
                                 isMatch
@@ -906,17 +898,17 @@ export function StyleAndQuoteStep({
                               )}
                             >
                               <span className="text-xs font-medium leading-tight">
-                                {label}
+                                Opsi {idx + 1}
                               </span>
                               <span
                                 className={cn(
-                                  "text-[10px] leading-tight",
+                                  "w-full truncate text-[10px] leading-tight",
                                   isMatch
                                     ? "text-primary/80"
                                     : "text-muted-foreground"
                                 )}
                               >
-                                Area {zoneLabel}
+                                {subLabel}
                               </span>
                             </button>
                           );
