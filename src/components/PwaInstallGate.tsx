@@ -287,10 +287,6 @@ export function PwaInstallGate({ children }: { children: React.ReactNode }) {
                         Pilih{" "}
                         <strong className="font-medium text-foreground">
                           Install aplikasi
-                        </strong>{" "}
-                        atau{" "}
-                        <strong className="font-medium text-foreground">
-                          Tambahkan ke layar utama
                         </strong>
                         .
                       </span>
