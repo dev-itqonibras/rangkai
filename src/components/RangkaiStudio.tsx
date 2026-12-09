@@ -67,6 +67,9 @@ export function RangkaiStudio() {
 
   // Instant AI form state
   const [instantFile, setInstantFile] = useState<File | null>(null);
+  const [instantThumbnailUrl, setInstantThumbnailUrl] = useState<string | null>(
+    null
+  );
   const [instantContext, setInstantContext] = useState("");
   const [isInstantProcessing, setIsInstantProcessing] = useState(false);
   const [instantError, setInstantError] = useState<string | null>(null);
@@ -136,6 +139,34 @@ export function RangkaiStudio() {
     window.history.pushState({ ...baseState, rangkaiGuard: true }, "");
   }, []);
 
+  const resetInstantForm = useCallback(() => {
+    setInstantFile(null);
+    setInstantThumbnailUrl(null);
+    setInstantContext("");
+    setInstantError(null);
+  }, []);
+
+  const handleSelectInstantFile = useCallback(async (file: File) => {
+    setInstantFile(file);
+    setInstantThumbnailUrl(null);
+    setInstantError(null);
+
+    const tempUrl = URL.createObjectURL(file);
+    try {
+      const meta = await readVideoMetadata(tempUrl);
+      if (meta.duration > 0) {
+        const thumbs = await extractTimelineThumbnails(tempUrl, meta.duration, 1);
+        if (thumbs[0]) {
+          setInstantThumbnailUrl(thumbs[0]);
+        }
+      }
+    } catch {
+      // Non-fatal: fallback icon shows cleanly in card
+    } finally {
+      URL.revokeObjectURL(tempUrl);
+    }
+  }, []);
+
   // Flutter-like SPA back stack without URL hash churn
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -171,6 +202,10 @@ export function RangkaiStudio() {
       // 3. Normal Flutter Navigator.pop() within our in-app stack
       if (currentStack.length > 1) {
         const nextStack = currentStack.slice(0, -1);
+        const nextTop = nextStack[nextStack.length - 1] ?? "home";
+        if (top === "instant-form" && nextTop === "home") {
+          resetInstantForm();
+        }
         stackRef.current = nextStack;
         setScreenStack(nextStack);
         setActiveTool(null);
@@ -182,7 +217,7 @@ export function RangkaiStudio() {
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [pushSentinel]);
+  }, [pushSentinel, resetInstantForm]);
 
   const pushScreen = useCallback(
     (nextScreen: AppScreen) => {
@@ -202,11 +237,16 @@ export function RangkaiStudio() {
   const popScreen = useCallback(() => {
     const currentStack = stackRef.current;
     if (currentStack.length <= 1) return;
+    const top = currentStack[currentStack.length - 1];
     const nextStack = currentStack.slice(0, -1);
+    const nextTop = nextStack[nextStack.length - 1] ?? "home";
+    if (top === "instant-form" && nextTop === "home") {
+      resetInstantForm();
+    }
     stackRef.current = nextStack;
     setScreenStack(nextStack);
     setActiveTool(null);
-  }, []);
+  }, [resetInstantForm]);
 
   const handleSelectTool = useCallback((nextTool: EditorToolId | null) => {
     setActiveTool(nextTool);
@@ -778,9 +818,7 @@ export function RangkaiStudio() {
     if (video?.objectUrl) URL.revokeObjectURL(video.objectUrl);
     if (exportResult?.url) URL.revokeObjectURL(exportResult.url);
     setVideo(null);
-    setInstantFile(null);
-    setInstantContext("");
-    setInstantError(null);
+    resetInstantForm();
     setFrames([]);
     setTrimThumbnails([]);
     placementCacheRef.current = {};
@@ -828,7 +866,8 @@ export function RangkaiStudio() {
   };
 
   const isLockedViewport =
-    (screen === "editor" || screen === "instant-preview") && video !== null;
+    screen === "instant-form" ||
+    ((screen === "editor" || screen === "instant-preview") && video !== null);
 
   return (
     <div
@@ -866,13 +905,11 @@ export function RangkaiStudio() {
         {screen === "instant-form" && (
           <InstantFormStep
             selectedFile={instantFile}
+            thumbnailUrl={instantThumbnailUrl}
             context={instantContext}
             isProcessing={isInstantProcessing}
             error={instantError}
-            onSelectFile={(f) => {
-              setInstantFile(f);
-              setInstantError(null);
-            }}
+            onSelectFile={handleSelectInstantFile}
             onChangeContext={setInstantContext}
             onSubmit={handleRunInstantAi}
           />

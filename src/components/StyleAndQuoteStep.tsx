@@ -6,6 +6,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AutoTextarea } from "@/components/ui/auto-textarea";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -651,52 +653,67 @@ export function StyleAndQuoteStep({
 
                     {quoteMode === "ai" ? (
                       <div className="space-y-2.5">
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
+                        {/* AI Prompt Composer Box (single-line auto-grow + model selector & send inside) */}
+                        <div className="rounded-xl border border-input bg-background p-2.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
+                          <AutoTextarea
+                            rows={1}
+                            maxHeight={96}
                             value={quoteContext}
                             onChange={(e) => onChangeQuoteContext(e.target.value)}
-                            placeholder="Cerita singkat, misal: kopi pagi (opsional)"
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === "Enter" &&
+                                !e.shiftKey &&
+                                quoteContext.trim().length > 0 &&
+                                !isGeneratingQuotes
+                              ) {
+                                e.preventDefault();
+                                onGenerateQuotes();
+                              }
+                            }}
+                            placeholder="Ceritakan singkat isi videonya..."
                             maxLength={200}
-                            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                            className="w-full bg-transparent px-1 py-0.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
                           />
-                          <Button
-                            type="button"
-                            size="default"
-                            disabled={isGeneratingQuotes}
-                            onClick={onGenerateQuotes}
-                            className="shrink-0"
-                          >
-                            {isGeneratingQuotes ? (
-                              <Loader2 className="animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Wand2 aria-hidden="true" />
-                            )}
-                            <span>{isGeneratingQuotes ? "Proses" : "Buat"}</span>
-                          </Button>
-                        </div>
 
-                        <div className="flex items-center justify-between gap-2">
-                          <label
-                            htmlFor="ai-model-select"
-                            className="shrink-0 text-[11px] text-muted-foreground"
-                          >
-                            Model AI
-                          </label>
-                          <select
-                            id="ai-model-select"
-                            value={selectedModel}
-                            disabled={isLoadingModels || isGeneratingQuotes}
-                            onChange={(e) => onSelectModel(e.target.value)}
-                            className="h-8 max-w-[210px] truncate rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
-                          >
-                            {aiModels.map((model) => (
-                              <option key={model.id} value={model.id}>
-                                {model.name}
-                                {model.id === defaultModel ? " (Default)" : ""}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="mt-2 flex items-center justify-between gap-2 pt-1">
+                            <select
+                              id="ai-model-select"
+                              aria-label="Pilih model AI"
+                              value={selectedModel}
+                              disabled={isLoadingModels || isGeneratingQuotes}
+                              onChange={(e) => onSelectModel(e.target.value)}
+                              className="h-7 max-w-[190px] truncate rounded-md border border-border bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
+                            >
+                              {aiModels.map((model) => (
+                                <option key={model.id} value={model.id}>
+                                  {model.name}
+                                  {model.id === defaultModel ? " (Default)" : ""}
+                                </option>
+                              ))}
+                            </select>
+
+                            <Button
+                              type="button"
+                              size="icon"
+                              aria-label="Buat kata-kata AI"
+                              disabled={
+                                isGeneratingQuotes ||
+                                quoteContext.trim().length === 0
+                              }
+                              onClick={onGenerateQuotes}
+                              className="h-8 w-8 shrink-0 rounded-lg"
+                            >
+                              {isGeneratingQuotes ? (
+                                <Loader2
+                                  className="size-4 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <ArrowUp className="size-4" aria-hidden="true" />
+                              )}
+                            </Button>
+                          </div>
                         </div>
 
                         {quoteError && (
@@ -736,8 +753,9 @@ export function StyleAndQuoteStep({
                       </div>
                     ) : (
                       <div className="space-y-1.5">
-                        <textarea
-                          rows={3}
+                        <AutoTextarea
+                          rows={2}
+                          maxHeight={120}
                           value={quote}
                           onChange={(e) => onChangeQuote(e.target.value)}
                           placeholder="Tulis kata-kata quote di sini..."
