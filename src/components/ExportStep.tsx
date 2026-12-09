@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import {
-  ArrowLeft,
   CheckCircle2,
+  CirclePlus,
+  Clapperboard,
   Download,
+  Grid2x2,
+  Home,
   Loader2,
-  RotateCcw,
   Share2,
-  Sparkles,
 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
   ASPECT_RATIOS,
   type ExportResult,
@@ -28,7 +31,6 @@ interface ExportStepProps {
   exportResult: ExportResult | null;
   exportError: string | null;
   onStartExport: () => void;
-  onBack: () => void;
   onStartOver: () => void;
 }
 
@@ -46,12 +48,12 @@ export function ExportStep({
   exportResult,
   exportError,
   onStartExport,
-  onBack,
   onStartOver,
 }: ExportStepProps) {
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const ratio = ASPECT_RATIOS[style.aspectRatio];
 
-  const handleDownload = () => {
+  const triggerDownload = () => {
     if (!exportResult) return;
     const link = document.createElement("a");
     link.href = exportResult.url;
@@ -61,7 +63,7 @@ export function ExportStep({
     link.remove();
   };
 
-  const handleShare = async () => {
+  const shareVideoFile = async (destinationLabel?: "Reels" | "Post" | "Story") => {
     if (!exportResult) return;
     setShareNote(null);
 
@@ -77,151 +79,204 @@ export function ExportStep({
       ) {
         await navigator.share({
           files: [file],
-          title: "Video Quote Rangkai",
+          title: destinationLabel
+            ? `Unggah ke Instagram ${destinationLabel}`
+            : "Video Quote rangkai.",
         });
         return;
       }
 
+      // Fallback: download directly so user can upload from Gallery
+      triggerDownload();
       setShareNote(
-        "Browser ini belum mendukung berbagi langsung. Silakan tekan 'Download ke Galeri' lalu unggah ke Instagram Reels dari galeri."
+        destinationLabel
+          ? `Video disimpan ke Galeri. Buka Instagram untuk mengunggah ke ${destinationLabel}.`
+          : "Video disimpan ke Galeri karena browser ini belum mendukung berbagi file langsung."
       );
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         return;
       }
       setShareNote(
-        "Gagal membuka menu berbagi. Anda tetap bisa menyimpannya lewat tombol 'Download ke Galeri'."
+        "Gagal membuka menu berbagi. Gunakan tombol Simpan untuk mengunduh ke Galeri."
       );
     }
   };
 
   return (
-    <section className="flex flex-col gap-5 pb-8">
-      <VideoPreview video={video} quote={quote} style={style} />
+    <section
+      aria-label="Simpan dan bagikan video"
+      className="flex h-full min-h-0 w-full flex-col"
+    >
+      {/* Locked Preview Stage (never scrolls) */}
+      <div className="flex min-h-0 flex-1 flex-col px-4 pb-2 pt-3">
+        <VideoPreview video={video} quote={quote} style={style} fillHeight />
+      </div>
 
-      {isExporting && progress ? (
-        <div className="flex flex-col gap-4 rounded-3xl border border-[#E6A96B]/30 bg-[#16161A] p-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <Loader2 className="h-5 w-5 animate-spin text-[#E6A96B]" />
-              <span className="text-sm font-bold text-[#F6F5F2]">
-                {progress.message}
+      {/* Fixed Non-Scrollable Bottom Dock */}
+      <div className="shrink-0 border-t border-border bg-card px-4 pb-5 pt-4">
+        {isExporting && progress ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Loader2
+                  className="size-4 animate-spin text-primary"
+                  aria-hidden="true"
+                />
+                <span className="text-xs font-semibold text-foreground">
+                  {progress.message}
+                </span>
+              </div>
+              <span className="text-xs font-semibold tabular-nums text-primary">
+                {Math.round(progress.percent)}%
               </span>
             </div>
-            <span className="text-sm font-bold tabular-nums text-[#E6A96B]">
-              {Math.round(progress.percent)}%
-            </span>
-          </div>
 
-          <div className="h-3 w-full overflow-hidden rounded-full bg-[#26262E]">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#D99B66] to-[#F3C58D] transition-all duration-300"
-              style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
-            />
-          </div>
-
-          <p className="text-center text-xs text-[#9E9C96]">
-            Mohon tunggu sebentar dan jangan tutup layar HP sampai proses selesai.
-          </p>
-        </div>
-      ) : exportResult ? (
-        <div className="flex flex-col gap-3.5 rounded-3xl border border-emerald-400/25 bg-[#16161A] p-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-300">
-              <CheckCircle2 className="h-6 w-6" />
+            <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{
+                  width: `${Math.max(4, Math.min(100, progress.percent))}%`,
+                }}
+              />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-[#F6F5F2]">
-                Video Berhasil Dibuat
-              </h2>
-              <p className="text-xs text-[#B4B2AC]">
-                Ukuran {formatFileSize(exportResult.sizeBytes)} • Siap dibagikan
+
+            <p className="text-center text-[11px] text-muted-foreground">
+              Mohon jangan tutup layar HP sampai proses selesai.
+            </p>
+          </div>
+        ) : exportResult ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <CheckCircle2
+                  className="size-4 text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span>Video siap ({formatFileSize(exportResult.sizeBytes)})</span>
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {ratio.width}×{ratio.height} ({ratio.label})
+              </span>
+            </div>
+
+            {/* Primary Actions: Simpan & Share */}
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="lg"
+                onClick={triggerDownload}
+                className="w-full"
+              >
+                <Download aria-hidden="true" />
+                <span>Simpan</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                onClick={() => shareVideoFile()}
+                className="w-full"
+              >
+                <Share2 aria-hidden="true" />
+                <span>Bagikan</span>
+              </Button>
+            </div>
+
+            {/* Quick Upload Targets: Reels, Post, Story */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Unggah cepat ke Instagram
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => shareVideoFile("Reels")}
+                  className="w-full"
+                >
+                  <Clapperboard aria-hidden="true" />
+                  <span>Reels</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => shareVideoFile("Post")}
+                  className="w-full"
+                >
+                  <Grid2x2 aria-hidden="true" />
+                  <span>Post</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => shareVideoFile("Story")}
+                  className="w-full"
+                >
+                  <CirclePlus aria-hidden="true" />
+                  <span>Story</span>
+                </Button>
+              </div>
+            </div>
+
+            {shareNote && (
+              <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+                {shareNote}
               </p>
-            </div>
-          </div>
+            )}
 
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#E6A96B] px-5 text-base font-bold text-[#14100C] shadow-lg shadow-[#E6A96B]/15 active:scale-[0.98]"
-          >
-            <Download className="h-5 w-5" />
-            <span>Download ke Galeri</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleShare}
-            className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#25252D] px-5 text-base font-bold text-[#F6F5F2] ring-1 ring-white/15 active:scale-[0.98]"
-          >
-            <Share2 className="h-5 w-5 text-[#E6A96B]" />
-            <span>Bagikan ke Reels</span>
-          </button>
-
-          {shareNote && (
-            <p className="rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200 ring-1 ring-amber-400/25">
-              {shareNote}
-            </p>
-          )}
-
-          <div className="grid grid-cols-2 gap-2.5 pt-2">
-            <button
+            <Button
               type="button"
-              onClick={onBack}
-              className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-[#1E1E24] px-3 text-xs font-semibold text-[#D6D4CE] ring-1 ring-white/10"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Ubah Teks</span>
-            </button>
-            <button
-              type="button"
+              variant="ghost"
+              size="sm"
               onClick={onStartOver}
-              className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-[#1E1E24] px-3 text-xs font-semibold text-[#D6D4CE] ring-1 ring-white/10"
+              className="w-full text-muted-foreground hover:text-foreground"
             >
-              <RotateCcw className="h-4 w-4" />
-              <span>Buat Baru</span>
-            </button>
+              <Home aria-hidden="true" />
+              <span>Kembali ke Home</span>
+            </Button>
           </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3.5 rounded-3xl border border-white/10 bg-[#16161A] p-5">
-          <div className="flex items-center justify-between text-xs text-[#B4B2AC]">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-[#E6A96B]" />
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>
-                Resolusi HD {ASPECT_RATIOS[style.aspectRatio].width}×
-                {ASPECT_RATIOS[style.aspectRatio].height} (
-                {ASPECT_RATIOS[style.aspectRatio].label})
+                HD {ratio.width}×{ratio.height} ({ratio.label})
               </span>
-            </span>
-            <span>30 FPS • Audio Asli</span>
+              <span>30 FPS • Audio Asli</span>
+            </div>
+
+            {exportError && (
+              <Alert variant="destructive" className="p-3">
+                <AlertDescription>{exportError}</AlertDescription>
+              </Alert>
+            )}
+
+            <Button
+              type="button"
+              size="lg"
+              onClick={onStartExport}
+              className="w-full"
+            >
+              <Download aria-hidden="true" />
+              <span>Simpan Video</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onStartOver}
+              className="w-full text-muted-foreground hover:text-foreground"
+            >
+              <Home aria-hidden="true" />
+              <span>Kembali ke Home</span>
+            </Button>
           </div>
-
-          {exportError && (
-            <p className="rounded-xl bg-red-500/15 px-3.5 py-2.5 text-xs leading-relaxed text-red-200 ring-1 ring-red-400/30">
-              {exportError}
-            </p>
-          )}
-
-          <button
-            type="button"
-            onClick={onStartExport}
-            className="flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#E6A96B] px-6 text-base font-bold text-[#14100C] shadow-lg shadow-[#E6A96B]/15 transition active:scale-[0.98]"
-          >
-            <Download className="h-5 w-5" />
-            <span>Simpan Video</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#202026] px-5 text-sm font-semibold text-[#E6E4DE] ring-1 ring-white/10 active:scale-[0.98]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Kembali Ubah Gaya & Kata</span>
-          </button>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }

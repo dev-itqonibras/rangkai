@@ -154,8 +154,9 @@ export function drawQuoteText(
   const fontOption = FONT_OPTIONS[style.fontId];
   const family = resolvedFontFamily ?? resolveCanvasFontFamily(fontOption);
   const scaleRatio = targetWidth / 1080;
-  const fontSizePx = Math.round(style.fontSize * fontOption.scaleFactor * scaleRatio);
-  const lineHeightPx = Math.round(fontSizePx * fontOption.lineHeight);
+  const fontSizePx =
+    Math.round(style.fontSize * fontOption.scaleFactor * scaleRatio * 10) / 10;
+  const lineHeightPx = Math.round(fontSizePx * fontOption.lineHeight * 10) / 10;
   const maxBoxWidth = targetWidth * TEXT_BOX_WIDTH_RATIO;
 
   ctx.save();

@@ -867,7 +867,10 @@ export function RangkaiStudio() {
 
   const isLockedViewport =
     screen === "instant-form" ||
-    ((screen === "editor" || screen === "instant-preview") && video !== null);
+    ((screen === "editor" ||
+      screen === "instant-preview" ||
+      screen === "export") &&
+      video !== null);
 
   return (
     <div
@@ -967,7 +970,6 @@ export function RangkaiStudio() {
             exportResult={exportResult}
             exportError={exportError}
             onStartExport={handleStartExport}
-            onBack={popScreen}
             onStartOver={handleStartOver}
           />
         )}

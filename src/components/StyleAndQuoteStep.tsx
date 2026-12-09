@@ -976,27 +976,27 @@ export function StyleAndQuoteStep({
                       </div>
                     </div>
 
-                    {/* Font Size Slider */}
+                    {/* Font Size Slider (flexible decimal steps, lower minimum) */}
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span>Ukuran Huruf</span>
-                        <span className="font-medium text-foreground">
-                          {style.fontSize < 50
-                            ? "Kecil"
-                            : style.fontSize > 66
-                              ? "Besar"
-                              : "Sedang"}
+                        <span className="font-medium tabular-nums text-foreground">
+                          {Number.isInteger(style.fontSize)
+                            ? `${style.fontSize}`
+                            : style.fontSize.toFixed(1)}
                         </span>
                       </div>
                       <Slider
                         aria-label="Ukuran huruf"
-                        min={40}
-                        max={82}
-                        step={2}
+                        min={20}
+                        max={96}
+                        step={0.5}
                         value={[style.fontSize]}
                         onValueChange={([val]) => {
                           if (typeof val === "number") {
-                            onUpdateStyle({ fontSize: val });
+                            onUpdateStyle({
+                              fontSize: Math.round(val * 10) / 10,
+                            });
                           }
                         }}
                       />

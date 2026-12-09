@@ -372,7 +372,7 @@ export function VideoPreview({
     const isPlaceholder = !hasRealQuote;
     const scaleRatio = stageWidth / 1080;
     const computedFontSize = Math.max(
-      11,
+      5,
       Math.round(style.fontSize * fontOption.scaleFactor * scaleRatio * 10) / 10
     );
     const strokeWidthPx = Math.max(1.2, Math.round(computedFontSize * 0.085 * 10) / 10);
