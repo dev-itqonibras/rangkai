@@ -14,7 +14,6 @@ import {
   Palette,
   PenLine,
   Scissors,
-  SlidersHorizontal,
   Sparkles,
   Type,
   Wand2,
@@ -52,8 +51,6 @@ import { cn } from "@/lib/utils";
 import { VideoPreview } from "./VideoPreview";
 import { VideoTrimBar } from "./VideoTrimBar";
 
-export type EditorMode = "simple" | "advanced";
-
 export type EditorToolId = "preset" | "teks" | "gaya" | "posisi" | "potong";
 
 interface ToolItem {
@@ -85,12 +82,10 @@ interface StyleAndQuoteStepProps {
   isLoadingModels: boolean;
   style: TextStyleState;
   aiPlacement: PlacementResult | null;
-  editorMode: EditorMode;
   activeTool: EditorToolId | null;
   trimThumbnails: string[];
   snapshotUrl?: string;
   onSelectTool: (tool: EditorToolId | null) => void;
-  onToggleEditorMode: () => void;
   onChangeTrimRange: (startSec: number, durationSec: number) => void;
   onSelectPreset: (preset: PresetConfig) => void;
   onChangeQuote: (quote: string) => void;
@@ -128,12 +123,10 @@ export function StyleAndQuoteStep({
   isLoadingModels,
   style,
   aiPlacement,
-  editorMode,
   activeTool,
   trimThumbnails,
   snapshotUrl,
   onSelectTool,
-  onToggleEditorMode,
   onChangeTrimRange,
   onSelectPreset,
   onChangeQuote,
@@ -181,7 +174,7 @@ export function StyleAndQuoteStep({
       el.removeEventListener("scroll", updateScrollHints);
       observer.disconnect();
     };
-  }, [editorMode]);
+  }, []);
 
   const scrollToolStrip = (deltaX: number) => {
     toolStripRef.current?.scrollBy({ left: deltaX, behavior: "smooth" });
@@ -204,20 +197,13 @@ export function StyleAndQuoteStep({
   const showSamplePlaceholder =
     activeTool === "preset" || activeTool === "gaya" || activeTool === "posisi";
 
-  const tools: ToolItem[] =
-    editorMode === "simple"
-      ? [
-          { id: "preset", label: "Preset", Icon: Palette },
-          { id: "teks", label: "Teks", Icon: Type },
-          { id: "potong", label: "Potong", Icon: Scissors },
-        ]
-      : [
-          { id: "preset", label: "Preset", Icon: Palette },
-          { id: "teks", label: "Teks", Icon: Type },
-          { id: "gaya", label: "Gaya", Icon: Paintbrush },
-          { id: "posisi", label: "Posisi", Icon: Move },
-          { id: "potong", label: "Potong", Icon: Scissors },
-        ];
+  const tools: ToolItem[] = [
+    { id: "preset", label: "Preset", Icon: Palette },
+    { id: "teks", label: "Teks", Icon: Type },
+    { id: "gaya", label: "Gaya", Icon: Paintbrush },
+    { id: "posisi", label: "Posisi", Icon: Move },
+    { id: "potong", label: "Potong", Icon: Scissors },
+  ];
 
   const openPositionTool = () => {
     if (activeTool !== "posisi") {
@@ -539,24 +525,6 @@ export function StyleAndQuoteStep({
                   <ChevronRight className="size-4" aria-hidden="true" />
                 </button>
               )}
-            </div>
-
-            <div className="ml-1.5 shrink-0 border-l border-border pl-1.5">
-              <button
-                type="button"
-                tabIndex={isPanelOpen ? -1 : 0}
-                aria-pressed={editorMode === "advanced"}
-                onClick={onToggleEditorMode}
-                className={cn(
-                  "flex min-h-12 min-w-[64px] flex-col items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
-                  editorMode === "advanced"
-                    ? "bg-accent text-primary"
-                    : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-                )}
-              >
-                <SlidersHorizontal className="size-4" aria-hidden="true" />
-                <span>{editorMode === "simple" ? "Advanced" : "Simple"}</span>
-              </button>
             </div>
           </nav>
         </div>

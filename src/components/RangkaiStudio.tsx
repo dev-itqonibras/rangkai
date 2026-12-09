@@ -16,7 +16,7 @@ import {
   FALLBACK_AI_MODELS,
   type AiModelOption,
 } from "@/lib/ai-models";
-import { DEFAULT_PRESET } from "@/lib/presets";
+import { DEFAULT_PRESET, getPresetById } from "@/lib/presets";
 import {
   ASPECT_RATIO_ORDER,
   MAX_VIDEO_DURATION_SEC,
@@ -39,7 +39,6 @@ import { ExportStep } from "./ExportStep";
 import { StepHeader, type EditorStep } from "./StepHeader";
 import {
   StyleAndQuoteStep,
-  type EditorMode,
   type EditorToolId,
 } from "./StyleAndQuoteStep";
 import { VideoUploadStep } from "./VideoUploadStep";
@@ -62,12 +61,12 @@ const DEFAULT_STYLE: TextStyleState = {
 export function RangkaiStudio() {
   const [step, setStep] = useState<EditorStep>(1);
   const [activeTool, setActiveTool] = useState<EditorToolId | null>(null);
-  const [editorMode, setEditorMode] = useState<EditorMode>("simple");
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // Video & extracted vision frames
   const [video, setVideo] = useState<VideoSourceInfo | null>(null);
   const [isLoadingVideo, setIsLoadingVideo] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState<string | undefined>(undefined);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
   const [trimThumbnails, setTrimThumbnails] = useState<string[]>([]);
@@ -122,18 +121,6 @@ export function RangkaiStudio() {
   useEffect(() => {
     activeToolRef.current = activeTool;
   }, [activeTool]);
-
-  // Load saved editor mode preference (simple | advanced)
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("rangkai_editor_mode");
-      if (saved === "simple" || saved === "advanced") {
-        setEditorMode(saved);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
 
   // Sync Android hardware/gesture Back button with stepper (1 <-> 2 <-> 3)
   useEffect(() => {
@@ -251,28 +238,6 @@ export function RangkaiStudio() {
 
   const handleSelectTool = useCallback((nextTool: EditorToolId | null) => {
     setActiveTool(nextTool);
-  }, []);
-
-  const handleToggleEditorMode = useCallback(() => {
-    setEditorMode((prev) => {
-      const next: EditorMode = prev === "simple" ? "advanced" : "simple";
-      try {
-        window.localStorage.setItem("rangkai_editor_mode", next);
-      } catch {
-        // Ignore storage errors
-      }
-      if (
-        next === "simple" &&
-        activeToolRef.current !== null &&
-        activeToolRef.current !== "preset" &&
-        activeToolRef.current !== "teks" &&
-        activeToolRef.current !== "posisi" &&
-        activeToolRef.current !== "potong"
-      ) {
-        setActiveTool(null);
-      }
-      return next;
-    });
   }, []);
 
   // Sync ref with state
@@ -474,6 +439,7 @@ export function RangkaiStudio() {
 
   const handleSelectFile = async (file: File) => {
     setVideoError(null);
+    setLoadingLabel(undefined);
     setIsLoadingVideo(true);
 
     // Push #editor synchronously inside the user gesture before any await
@@ -559,6 +525,152 @@ export function RangkaiStudio() {
       );
     } finally {
       setIsLoadingVideo(false);
+      setLoadingLabel(undefined);
+    }
+  };
+
+  const handleInstantCreate = async (file: File, context: string) => {
+    setVideoError(null);
+    setLoadingLabel("AI memilih gaya & kata...");
+    setIsLoadingVideo(true);
+
+    let pushedOptimistically = false;
+    if (typeof window !== "undefined" && stepRef.current === 1) {
+      historyDepthRef.current += 1;
+      const prevState =
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {};
+      window.history.pushState(
+        {
+          ...prevState,
+          rangkaiStep: 2 as EditorStep,
+          depth: historyDepthRef.current,
+        },
+        "",
+        "#editor"
+      );
+      pushedOptimistically = true;
+    }
+
+    const nextUrl = URL.createObjectURL(file);
+    try {
+      const meta = await readVideoMetadata(nextUrl);
+      if (meta.duration <= 0) {
+        URL.revokeObjectURL(nextUrl);
+        throw new Error("Video tidak memiliki durasi yang valid.");
+      }
+
+      if (video?.objectUrl) {
+        URL.revokeObjectURL(video.objectUrl);
+      }
+      if (exportResult?.url) {
+        URL.revokeObjectURL(exportResult.url);
+        setExportResult(null);
+      }
+
+      const clipDuration = Math.min(meta.duration, MAX_VIDEO_DURATION_SEC);
+      const nextVideo: VideoSourceInfo = {
+        file,
+        objectUrl: nextUrl,
+        duration: meta.duration,
+        width: meta.width,
+        height: meta.height,
+        trimStart: 0,
+        clipDuration,
+      };
+
+      const extracted = await extractVideoFrames(
+        nextUrl,
+        0,
+        clipDuration,
+        "9:16"
+      );
+
+      setVideo(nextVideo);
+      hasVideoRef.current = true;
+      hasManualPositionRef.current = false;
+      placementCacheRef.current = {};
+      framesCacheRef.current = { "9:16": extracted };
+      setFrames(extracted);
+      setQuoteContext(context);
+      setQuoteError(null);
+      setExportError(null);
+      setTrimThumbnails([]);
+
+      const currentVersion = ++analysisVersionRef.current;
+      void extractTimelineThumbnails(nextUrl, meta.duration, 8)
+        .then((thumbs) => {
+          if (analysisVersionRef.current === currentVersion) {
+            setTrimThumbnails(thumbs);
+          }
+        })
+        .catch(() => undefined);
+
+      // Call unified Instant AI endpoint to pick Preset + Quotes + Placement in 1 shot
+      try {
+        const res = await fetch("/api/ai/instant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            frames: extracted,
+            context,
+            model: selectedModelRef.current,
+          }),
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as {
+            presetId?: string;
+            quotes?: string[];
+            placement?: PlacementResult;
+          };
+
+          const chosenPreset = getPresetById(data.presetId ?? "");
+          const placement = data.placement ?? null;
+
+          if (placement) {
+            placementCacheRef.current["9:16"] = placement;
+            setAiPlacement(placement);
+          }
+
+          setStyle({
+            presetId: chosenPreset.id,
+            aspectRatio: "9:16",
+            filterId: chosenPreset.filterId,
+            fontId: chosenPreset.fontId,
+            textColor: chosenPreset.textColor,
+            backdrop: chosenPreset.backdrop,
+            fontSize: 58,
+            x: placement?.options.center.x ?? 50,
+            y: placement?.options.center.y ?? 26,
+            align: placement?.options.center.align ?? "center",
+          });
+
+          if (Array.isArray(data.quotes) && data.quotes.length > 0) {
+            setAiQuotes(data.quotes);
+            setQuote(data.quotes[0]);
+          }
+        }
+      } catch {
+        // Non-fatal: still enter Step 2 cleanly with default preset
+      }
+
+      pushNavState(2, pushedOptimistically);
+    } catch (err) {
+      URL.revokeObjectURL(nextUrl);
+      if (pushedOptimistically && typeof window !== "undefined") {
+        skipLeaveConfirmRef.current = true;
+        window.history.back();
+      }
+      setVideoError(
+        err instanceof Error
+          ? err.message
+          : "Gagal membuka video. Coba pilih video MP4 lain dari galeri."
+      );
+    } finally {
+      setIsLoadingVideo(false);
+      setLoadingLabel(undefined);
     }
   };
 
@@ -821,8 +933,10 @@ export function RangkaiStudio() {
         {step === 1 && (
           <VideoUploadStep
             isLoadingVideo={isLoadingVideo}
+            loadingLabel={loadingLabel}
             videoError={videoError}
             onSelectFile={handleSelectFile}
+            onInstantCreate={handleInstantCreate}
           />
         )}
 
@@ -840,12 +954,10 @@ export function RangkaiStudio() {
             isLoadingModels={isLoadingModels}
             style={style}
             aiPlacement={aiPlacement}
-            editorMode={editorMode}
             activeTool={activeTool}
             trimThumbnails={trimThumbnails}
             snapshotUrl={frames[0] ?? trimThumbnails[0]}
             onSelectTool={handleSelectTool}
-            onToggleEditorMode={handleToggleEditorMode}
             onChangeTrimRange={handleChangeTrimRange}
             onSelectPreset={handleSelectPreset}
             onChangeQuote={handleChangeQuote}
