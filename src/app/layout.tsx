@@ -6,6 +6,7 @@ import {
   Playfair_Display,
   Plus_Jakarta_Sans,
 } from "next/font/google";
+import { PwaInstallGate } from "@/components/PwaInstallGate";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
 import "./globals.css";
 
@@ -80,8 +81,14 @@ export default function RootLayout({
       className={`dark ${plusJakarta.variable} ${lora.variable} ${cormorant.variable} ${caveat.variable} ${playfair.variable}`}
     >
       <body className="antialiased selection:bg-[#E6A96B]/30 selection:text-white">
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__rangkaiInstallPrompt=e;});",
+          }}
+        />
         <PwaRegistrar />
-        {children}
+        <PwaInstallGate>{children}</PwaInstallGate>
       </body>
     </html>
   );
