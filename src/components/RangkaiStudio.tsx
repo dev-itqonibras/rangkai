@@ -295,14 +295,6 @@ export function RangkaiStudio() {
         x: target.x,
         y: target.y,
         align: target.align,
-        textColor:
-          prev.backdrop === "outline" ? prev.textColor : target.textColor,
-        backdrop:
-          prev.backdrop === "soft-box" || prev.backdrop === "outline"
-            ? prev.backdrop
-            : target.hasShadow
-              ? "shadow"
-              : "none",
       }));
     },
     []
@@ -835,12 +827,13 @@ export function RangkaiStudio() {
     setScreenStack(["home"]);
   };
 
-  const isLockedEditor = screen === "editor" && video !== null;
+  const isLockedViewport =
+    (screen === "editor" || screen === "instant-preview") && video !== null;
 
   return (
     <div
       className={`bg-background text-foreground ${
-        isLockedEditor ? "flex h-dvh flex-col overflow-hidden" : "min-h-dvh"
+        isLockedViewport ? "flex h-dvh flex-col overflow-hidden" : "min-h-dvh"
       }`}
     >
       <StepHeader
@@ -853,7 +846,7 @@ export function RangkaiStudio() {
 
       <main
         className={
-          isLockedEditor
+          isLockedViewport
             ? "mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col overflow-hidden"
             : "mx-auto w-full max-w-md px-4 pt-4"
         }

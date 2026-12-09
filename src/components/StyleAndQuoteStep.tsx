@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  ALargeSmall,
   AlignCenter,
   AlignLeft,
   AlignRight,
   Check,
   ChevronLeft,
   ChevronRight,
+  Contrast,
   Loader2,
   Move,
-  Paintbrush,
   Palette,
   PenLine,
   Scissors,
@@ -51,7 +52,13 @@ import { cn } from "@/lib/utils";
 import { VideoPreview } from "./VideoPreview";
 import { VideoTrimBar } from "./VideoTrimBar";
 
-export type EditorToolId = "preset" | "teks" | "gaya" | "posisi" | "potong";
+export type EditorToolId =
+  | "preset"
+  | "filter"
+  | "teks"
+  | "gaya-teks"
+  | "posisi"
+  | "potong";
 
 interface ToolItem {
   id: EditorToolId;
@@ -61,8 +68,9 @@ interface ToolItem {
 
 const TOOL_TITLES: Record<EditorToolId, string> = {
   preset: "Preset",
+  filter: "Filter Video",
   teks: "Teks Quote",
-  gaya: "Gaya Teks & Filter",
+  "gaya-teks": "Gaya Teks",
   posisi: "Posisi Teks",
   potong: "Potong Video",
 };
@@ -189,12 +197,15 @@ export function StyleAndQuoteStep({
   const panelTool = activeTool ?? renderedTool;
   const isPanelOpen = activeTool !== null;
   const showSamplePlaceholder =
-    activeTool === "preset" || activeTool === "gaya" || activeTool === "posisi";
+    activeTool === "preset" ||
+    activeTool === "gaya-teks" ||
+    activeTool === "posisi";
 
   const tools: ToolItem[] = [
     { id: "preset", label: "Preset", Icon: Palette },
+    { id: "filter", label: "Filter", Icon: Contrast },
     { id: "teks", label: "Teks", Icon: Type },
-    { id: "gaya", label: "Gaya", Icon: Paintbrush },
+    { id: "gaya-teks", label: "Huruf", Icon: ALargeSmall },
     { id: "posisi", label: "Posisi", Icon: Move },
     { id: "potong", label: "Potong", Icon: Scissors },
   ];
@@ -261,13 +272,13 @@ export function StyleAndQuoteStep({
             presetId: "custom",
           })
         }
-        className="group flex w-[68px] shrink-0 flex-col items-center gap-1 text-center focus-visible:outline-none"
+        className="group flex w-[84px] shrink-0 flex-col items-center gap-1.5 text-center focus-visible:outline-none"
       >
         <div
           className={cn(
-            "relative h-[88px] w-[68px] overflow-hidden rounded-lg border transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
+            "relative h-[112px] w-[84px] overflow-hidden rounded-lg border transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
             isActive
-              ? "border-primary ring-1 ring-primary"
+              ? "border-primary ring-2 ring-primary/80"
               : "border-border bg-background"
           )}
         >
@@ -275,8 +286,8 @@ export function StyleAndQuoteStep({
             <img
               src={snapshotUrl}
               alt=""
-              width={68}
-              height={88}
+              width={84}
+              height={112}
               draggable={false}
               className="h-full w-full object-cover"
               style={{
@@ -307,7 +318,7 @@ export function StyleAndQuoteStep({
           ) : null}
 
           {isActive && (
-            <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full border border-primary bg-background/90 text-primary">
+            <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-primary bg-background/90 text-primary">
               <Check className="size-2.5 stroke-[3]" aria-hidden="true" />
             </span>
           )}
@@ -594,6 +605,19 @@ export function StyleAndQuoteStep({
                   </div>
                 )}
 
+                {panelTool === "filter" && (
+                  <div className="no-scrollbar -mx-1 flex items-start gap-2.5 overflow-x-auto px-1 py-1">
+                    {renderFilterCard(FILTER_OPTIONS.original)}
+                    <Separator
+                      orientation="vertical"
+                      className="mt-1 h-[104px] shrink-0 bg-border"
+                    />
+                    {FILTER_LIST.filter((f) => f.id !== "original").map((flt) =>
+                      renderFilterCard(flt)
+                    )}
+                  </div>
+                )}
+
                 {panelTool === "teks" && (
                   <div className="space-y-2.5">
                     <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-background p-1">
@@ -728,25 +752,8 @@ export function StyleAndQuoteStep({
                   </div>
                 )}
 
-                {panelTool === "gaya" && (
+                {panelTool === "gaya-teks" && (
                   <div className="space-y-3.5">
-                    {/* Filter Snapshot Cards (Asli | Color Filters) */}
-                    <div className="space-y-1.5">
-                      <span className="text-xs text-muted-foreground">
-                        Filter Video
-                      </span>
-                      <div className="no-scrollbar -mx-1 flex items-start gap-2 overflow-x-auto px-1 py-0.5">
-                        {renderFilterCard(FILTER_OPTIONS.original)}
-                        <Separator
-                          orientation="vertical"
-                          className="mt-1 h-[80px] shrink-0 bg-border"
-                        />
-                        {FILTER_LIST.filter((f) => f.id !== "original").map(
-                          (flt) => renderFilterCard(flt)
-                        )}
-                      </div>
-                    </div>
-
                     {/* Font */}
                     <div className="space-y-1.5">
                       <span className="text-xs text-muted-foreground">

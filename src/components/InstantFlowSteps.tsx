@@ -10,10 +10,8 @@ import {
   Upload,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getPresetById } from "@/lib/presets";
 import type { TextStyleState, VideoSourceInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { VideoPreview } from "./VideoPreview";
@@ -193,33 +191,20 @@ export function InstantPreviewStep({
   onAdjustInEditor,
   onContinueToExport,
 }: InstantPreviewStepProps) {
-  const preset = getPresetById(style.presetId);
-
   return (
     <section
       aria-label="Preview hasil AI"
-      className="flex flex-col gap-4 pb-8"
+      className="flex h-full min-h-0 w-full flex-col"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
-          Hasil Rangkai AI
-        </span>
-        <Badge
-          variant="outline"
-          className="border-primary/50 bg-primary/10 text-primary"
-        >
-          {preset.name}
-        </Badge>
+      {/* Locked Preview Stage (never scrolls away) */}
+      <div className="flex min-h-0 flex-1 flex-col px-4 pb-2 pt-3">
+        <VideoPreview video={video} quote={quote} style={style} fillHeight />
       </div>
 
-      <VideoPreview video={video} quote={quote} style={style} />
-
-      {aiQuotes.length > 0 && (
-        <div className="space-y-2">
-          <span className="text-xs font-medium text-muted-foreground">
-            Pilihan kata dari AI
-          </span>
-          <div className="space-y-1.5">
+      {/* Compact Fixed Bottom Dock: Swipeable Quote Cards + Sesuaikan / Lanjut */}
+      <div className="shrink-0 space-y-3 border-t border-border bg-card px-4 py-3">
+        {aiQuotes.length > 0 && (
+          <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1">
             {aiQuotes.map((item, idx) => {
               const selected = quote === item;
               return (
@@ -228,16 +213,16 @@ export function InstantPreviewStep({
                   type="button"
                   onClick={() => onSelectQuote(item)}
                   className={cn(
-                    "flex w-full items-start justify-between gap-2.5 rounded-lg border p-2.5 text-left text-xs leading-relaxed transition-colors",
+                    "flex w-[224px] shrink-0 snap-start items-start justify-between gap-2 rounded-lg border p-2.5 text-left text-xs leading-relaxed transition-colors",
                     selected
                       ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-card text-foreground/90 hover:bg-secondary/60"
+                      : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
                   )}
                 >
-                  <span>{item}</span>
+                  <span className="line-clamp-3">{item}</span>
                   {selected && (
                     <Check
-                      className="mt-0.5 size-4 shrink-0 text-primary"
+                      className="mt-0.5 size-3.5 shrink-0 text-primary"
                       aria-hidden="true"
                     />
                   )}
@@ -245,29 +230,29 @@ export function InstantPreviewStep({
               );
             })}
           </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={onAdjustInEditor}
+            className="w-full"
+          >
+            <SlidersHorizontal aria-hidden="true" />
+            <span>Sesuaikan</span>
+          </Button>
+
+          <Button
+            type="button"
+            size="lg"
+            onClick={onContinueToExport}
+            className="w-full"
+          >
+            <span>Lanjut</span>
+          </Button>
         </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-2.5 pt-1">
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={onAdjustInEditor}
-          className="w-full"
-        >
-          <SlidersHorizontal aria-hidden="true" />
-          <span>Sesuaikan</span>
-        </Button>
-
-        <Button
-          type="button"
-          size="lg"
-          onClick={onContinueToExport}
-          className="w-full"
-        >
-          <span>Lanjut</span>
-        </Button>
       </div>
     </section>
   );
