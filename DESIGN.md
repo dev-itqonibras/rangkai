@@ -18,7 +18,7 @@
 ## Typography
 - **Wordmark & Headlines:** `Lora` (warm editorial serif).
 - **UI & Controls:** `Plus Jakarta Sans` (clean, legible Indonesian sans-serif at small mobile sizes).
-- **Quote Presets:** `Plus Jakarta Sans`, `Lora`, `Cormorant Garamond`, `Caveat`, `Playfair Display`.
+- **Quote Presets:** `Plus Jakarta Sans`, `Lora`, `Cormorant Garamond`, `Reenie Beanie`, `Playfair Display`.
 
 ## Explicit Owner Overrides
 - **Icons:** 100% `lucide-react` across all controls (owner requirement), including `Sparkles`/`Wand2` for AI actions so non-technical users immediately recognize automated features.

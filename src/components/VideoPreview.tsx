@@ -433,42 +433,53 @@ export function VideoPreview({
         }}
       >
         <div
-          className="inline-block max-w-full whitespace-pre-wrap break-words"
+          className="max-w-full whitespace-pre-wrap break-words"
           style={{
             fontFamily: fontOption.fontFamily,
             fontWeight: fontOption.weight,
             fontSize: `${computedFontSize}px`,
-            lineHeight: fontOption.lineHeight,
+            lineHeight:
+              style.backdrop === "soft-box"
+                ? Math.max(fontOption.lineHeight, 1.44)
+                : fontOption.lineHeight,
             color: style.textColor,
-            WebkitTextStroke:
-              style.backdrop === "outline"
-                ? `${strokeWidthPx}px ${strokeColor}`
-                : undefined,
-            paintOrder:
-              style.backdrop === "outline" ? "stroke fill" : undefined,
-            textShadow:
-              style.backdrop === "shadow"
-                ? darkText
-                  ? "0 1px 6px rgba(255,255,255,0.7)"
-                  : "0 2px 8px rgba(0,0,0,0.8)"
-                : "none",
-            backgroundColor:
-              style.backdrop === "soft-box"
-                ? darkText
-                  ? "rgba(255, 255, 255, 0.72)"
-                  : "rgba(10, 10, 14, 0.48)"
-                : "transparent",
-            padding:
-              style.backdrop === "soft-box"
-                ? `${Math.max(4, Math.round(20 * scaleRatio))}px ${Math.max(6, Math.round(28 * scaleRatio))}px`
-                : "2px 4px",
-            borderRadius:
-              style.backdrop === "soft-box"
-                ? `${Math.max(6, Math.round(24 * scaleRatio))}px`
-                : undefined,
           }}
         >
-          {displayText}
+          <span
+            style={{
+              display: "inline",
+              boxDecorationBreak: "clone",
+              WebkitBoxDecorationBreak: "clone",
+              WebkitTextStroke:
+                style.backdrop === "outline"
+                  ? `${strokeWidthPx}px ${strokeColor}`
+                  : undefined,
+              paintOrder:
+                style.backdrop === "outline" ? "stroke fill" : undefined,
+              textShadow:
+                style.backdrop === "shadow"
+                  ? darkText
+                    ? "0 1px 6px rgba(255,255,255,0.7)"
+                    : "0 2px 8px rgba(0,0,0,0.8)"
+                  : "none",
+              backgroundColor:
+                style.backdrop === "soft-box"
+                  ? darkText
+                    ? "rgba(255, 255, 255, 0.78)"
+                    : "rgba(10, 10, 14, 0.56)"
+                  : "transparent",
+              padding:
+                style.backdrop === "soft-box"
+                  ? `${Math.max(2, Math.round(10 * scaleRatio))}px ${Math.max(6, Math.round(22 * scaleRatio))}px`
+                  : "2px 4px",
+              borderRadius:
+                style.backdrop === "soft-box"
+                  ? `${Math.max(5, Math.round(18 * scaleRatio))}px`
+                  : undefined,
+            }}
+          >
+            {displayText}
+          </span>
         </div>
       </div>
     );

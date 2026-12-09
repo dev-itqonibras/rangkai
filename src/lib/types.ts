@@ -50,16 +50,21 @@ export type FontId =
   | "lora"
   | "plus-jakarta"
   | "cormorant"
-  | "caveat"
+  | "reenie-beanie"
   | "playfair";
 
 export type FilterId =
+  | "original"
   | "warm"
+  | "vivid"
   | "clean"
-  | "cinematic"
+  | "golden"
   | "morning"
+  | "cinematic"
   | "dusk"
-  | "original";
+  | "retro"
+  | "pastel"
+  | "mono";
 
 export interface FontOption {
   id: FontId;

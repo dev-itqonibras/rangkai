@@ -192,30 +192,53 @@ export function drawQuoteText(
   const darkText = isDarkHexColor(style.textColor);
 
   if (style.backdrop === "soft-box") {
-    let maxMeasuredLine = 0;
-    for (const line of lines) {
-      maxMeasuredLine = Math.max(maxMeasuredLine, ctx.measureText(line).width);
-    }
-    const boxPadX = Math.round(34 * scaleRatio);
-    const boxPadY = Math.round(24 * scaleRatio);
-    const pillW = Math.min(maxBoxWidth + boxPadX * 2, maxMeasuredLine + boxPadX * 2);
-    const pillH = totalHeight + boxPadY * 2;
+    const padXPerLine = Math.round(24 * scaleRatio);
+    const padYPerLine = Math.round(10 * scaleRatio);
+    const radius = Math.round(18 * scaleRatio);
+    const firstBoxLineY = centerY - halfBlockH + lineHeightPx / 2;
 
-    let pillX = centerX - pillW / 2;
-    if (style.align === "left") {
-      pillX = centerX - halfBoxW - boxPadX;
-    } else if (style.align === "right") {
-      pillX = centerX + halfBoxW + boxPadX - pillW;
-    }
-    const pillY = centerY - pillH / 2;
-    const radius = Math.round(26 * scaleRatio);
+    // Render per-line rounded rects onto an offscreen canvas at full opacity first,
+    // then composite once with target alpha so overlapping lines merge seamlessly like Instagram.
+    const maskCanvas = document.createElement("canvas");
+    maskCanvas.width = targetWidth;
+    maskCanvas.height = targetHeight;
+    const maskCtx = maskCanvas.getContext("2d");
 
-    ctx.fillStyle = darkText
-      ? "rgba(255, 255, 255, 0.72)"
-      : "rgba(10, 10, 14, 0.48)";
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, pillH, radius);
-    ctx.fill();
+    const drawPerLinePills = (targetCtx: CanvasRenderingContext2D, fill: string) => {
+      targetCtx.fillStyle = fill;
+      for (let i = 0; i < lines.length; i += 1) {
+        const lineText = lines[i];
+        if (!lineText.trim()) continue;
+        const measuredW = Math.min(maxBoxWidth, ctx.measureText(lineText).width);
+        const pillW = measuredW + padXPerLine * 2;
+        const pillH = lineHeightPx + padYPerLine;
+
+        let pillX = centerX - pillW / 2;
+        if (style.align === "left") {
+          pillX = centerX - halfBoxW - padXPerLine;
+        } else if (style.align === "right") {
+          pillX = centerX + halfBoxW + padXPerLine - pillW;
+        }
+        const pillY = firstBoxLineY + i * lineHeightPx - pillH / 2;
+
+        targetCtx.beginPath();
+        targetCtx.roundRect(pillX, pillY, pillW, pillH, radius);
+        targetCtx.fill();
+      }
+    };
+
+    if (maskCtx) {
+      drawPerLinePills(maskCtx, darkText ? "#FFFFFF" : "#0A0A0E");
+      ctx.save();
+      ctx.globalAlpha = darkText ? 0.78 : 0.56;
+      ctx.drawImage(maskCanvas, 0, 0);
+      ctx.restore();
+    } else {
+      drawPerLinePills(
+        ctx,
+        darkText ? "rgba(255, 255, 255, 0.78)" : "rgba(10, 10, 14, 0.56)"
+      );
+    }
   }
 
   if (style.backdrop === "shadow") {

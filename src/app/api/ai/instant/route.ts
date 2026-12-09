@@ -24,10 +24,15 @@ Amati cuplikan frame video 9:16 dan cerita singkat pengguna (jika ada), lalu lak
 
 1. PILIH PRESET TERBAIK dari daftar ID ini sesuai suasana & cahaya video:
    - "warm-tenang": suasana hangat, sore/kopi/keluarga, tenang
+   - "cerah-vivid": cerah, warna hidup & segar (outdoor, alam, jalan-jalan, makanan)
    - "minimalis-bersih": cerah natural, rapi, modern
+   - "golden-hour": cahaya matahari emas sore/pagi, hangat estetik
+   - "pagi-cerah": pagi hari, terang lembut, santai dengan tulisan tangan
    - "cinematic-gelap": gelap, malam, hujan, moody, kontras tinggi
-   - "pagi-cerah": pagi hari, terang lembut, segar, ceria tenang
    - "senja-nostalgia": senja, kenangan, nuansa film hangat
+   - "retro-kodak": nuansa film analog retro hangat, klasik
+   - "pastel-lembut": cerah pastel lembut, manis & ringan
+   - "monokrom-bw": hitam putih dramatis, reflektif & puitis
 
 2. BUAT 3 QUOTE BAHASA INDONESIA yang tenang, dewasa, hangat, dan modern:
    - DILARANG kaku/klise motivasi, tanda seru berlebihan (!!!), huruf kapital semua, hashtag, atau emoji.

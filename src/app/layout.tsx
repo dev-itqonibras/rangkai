@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import {
-  Caveat,
   Cormorant_Garamond,
   Lora,
   Playfair_Display,
   Plus_Jakarta_Sans,
+  Reenie_Beanie,
 } from "next/font/google";
 import { PwaInstallGate } from "@/components/PwaInstallGate";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
@@ -31,10 +31,10 @@ const cormorant = Cormorant_Garamond({
   display: "swap",
 });
 
-const caveat = Caveat({
+const reenieBeanie = Reenie_Beanie({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-caveat",
+  weight: ["400"],
+  variable: "--font-reenie-beanie",
   display: "swap",
 });
 
@@ -79,7 +79,7 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`dark ${plusJakarta.variable} ${lora.variable} ${cormorant.variable} ${caveat.variable} ${playfair.variable}`}
+      className={`dark ${plusJakarta.variable} ${lora.variable} ${cormorant.variable} ${reenieBeanie.variable} ${playfair.variable}`}
     >
       <body className="antialiased selection:bg-[#E6A96B]/30 selection:text-white">
         <script

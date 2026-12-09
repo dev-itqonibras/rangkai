@@ -51,6 +51,8 @@ import {
   type VideoSourceInfo,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { isDarkHexColor } from "@/lib/video/canvas-renderer";
+import { ColorWheelPicker } from "./ColorWheelPicker";
 import { VideoPreview } from "./VideoPreview";
 import { VideoTrimBar } from "./VideoTrimBar";
 
@@ -142,6 +144,7 @@ export function StyleAndQuoteStep({
   onCycleAspectRatio,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
+  const [showColorWheel, setShowColorWheel] = useState(false);
   const [renderedTool, setRenderedTool] = useState<EditorToolId | null>(activeTool);
   const [isTrimming, setIsTrimming] = useState(false);
   const [trimPreviewTime, setTrimPreviewTime] = useState<number | null>(null);
@@ -418,9 +421,11 @@ export function StyleAndQuoteStep({
                     : "none",
                 backgroundColor:
                   preset.backdrop === "soft-box"
-                    ? "rgba(10, 10, 14, 0.55)"
+                    ? isDarkHexColor(preset.textColor)
+                      ? "rgba(255, 255, 255, 0.8)"
+                      : "rgba(10, 10, 14, 0.58)"
                     : "transparent",
-                padding: preset.backdrop === "soft-box" ? "4px 8px" : undefined,
+                padding: preset.backdrop === "soft-box" ? "3px 7px" : undefined,
                 borderRadius:
                   preset.backdrop === "soft-box" ? "6px" : undefined,
               }}
@@ -815,26 +820,28 @@ export function StyleAndQuoteStep({
                       </div>
                     </div>
 
-                    {/* Text Color */}
-                    <div className="space-y-1.5">
+                    {/* Text Color (4 quick swatches + interactive Color Wheel) */}
+                    <div className="space-y-2">
                       <span className="text-xs text-muted-foreground">
                         Warna Teks
                       </span>
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-5 gap-1.5">
                         {TEXT_COLOR_SWATCHES.map((swatch) => {
                           const active =
+                            !showColorWheel &&
                             style.textColor.toUpperCase() ===
-                            swatch.value.toUpperCase();
+                              swatch.value.toUpperCase();
                           return (
                             <button
                               key={swatch.value}
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                setShowColorWheel(false);
                                 onUpdateStyle({
                                   textColor: swatch.value,
                                   presetId: "custom",
-                                })
-                              }
+                                });
+                              }}
                               className={cn(
                                 "flex flex-col items-center justify-center gap-1 rounded-md border py-1.5 text-[11px] font-medium transition-colors",
                                 active
@@ -851,7 +858,52 @@ export function StyleAndQuoteStep({
                             </button>
                           );
                         })}
+
+                        {(() => {
+                          const isCustomColor = !TEXT_COLOR_SWATCHES.some(
+                            (s) =>
+                              s.value.toUpperCase() ===
+                              style.textColor.toUpperCase()
+                          );
+                          const wheelActive = showColorWheel || isCustomColor;
+                          return (
+                            <button
+                              type="button"
+                              aria-expanded={showColorWheel}
+                              onClick={() => setShowColorWheel((prev) => !prev)}
+                              className={cn(
+                                "flex flex-col items-center justify-center gap-1 rounded-md border py-1.5 text-[11px] font-medium transition-colors",
+                                wheelActive
+                                  ? "border-primary bg-primary/10 text-primary"
+                                  : "border-border bg-background text-muted-foreground hover:bg-secondary/60"
+                              )}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="h-4 w-4 rounded-full border border-white/40"
+                                style={{
+                                  background: isCustomColor
+                                    ? style.textColor
+                                    : "conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)",
+                                }}
+                              />
+                              <span className="truncate">Custom</span>
+                            </button>
+                          );
+                        })()}
                       </div>
+
+                      {showColorWheel && (
+                        <ColorWheelPicker
+                          value={style.textColor}
+                          onChange={(hex) =>
+                            onUpdateStyle({
+                              textColor: hex,
+                              presetId: "custom",
+                            })
+                          }
+                        />
+                      )}
                     </div>
 
                     {/* Backdrop */}
