@@ -107,6 +107,7 @@ interface StyleAndQuoteStepProps {
   onUpdateStyle: (partial: Partial<TextStyleState>) => void;
   onSelectAiPosition: (index: PlacementOptionIndex) => void;
   onCycleAspectRatio: () => void;
+  onToggleVideoFit: () => void;
 }
 
 function formatDuration(sec: number): string {
@@ -142,6 +143,7 @@ export function StyleAndQuoteStep({
   onUpdateStyle,
   onSelectAiPosition,
   onCycleAspectRatio,
+  onToggleVideoFit,
 }: StyleAndQuoteStepProps) {
   const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
   const [showColorWheel, setShowColorWheel] = useState(false);
@@ -331,7 +333,7 @@ export function StyleAndQuoteStep({
 
         <span
           className={cn(
-            "w-full truncate text-[11px] font-medium leading-tight",
+            "line-clamp-2 w-full break-words text-[11px] font-medium leading-[1.25]",
             isActive ? "text-primary" : "text-muted-foreground"
           )}
         >
@@ -443,7 +445,7 @@ export function StyleAndQuoteStep({
 
         <span
           className={cn(
-            "w-full truncate text-[11px] font-medium leading-tight",
+            "line-clamp-2 w-full break-words text-[11px] font-medium leading-[1.25]",
             isActive ? "text-primary" : "text-muted-foreground"
           )}
         >
@@ -473,6 +475,7 @@ export function StyleAndQuoteStep({
           onSelectText={openPositionTool}
           onChangePosition={(x, y) => onUpdateStyle({ x, y })}
           onCycleAspectRatio={onCycleAspectRatio}
+          onToggleVideoFit={onToggleVideoFit}
           isTrimming={isTrimming}
           trimPreviewTime={trimPreviewTime}
           trimRevision={trimRevision}
@@ -983,7 +986,7 @@ export function StyleAndQuoteStep({
                               </span>
                               <span
                                 className={cn(
-                                  "w-full truncate text-[10px] leading-tight",
+                                  "line-clamp-2 w-full break-words text-[10px] leading-[1.2]",
                                   isMatch
                                     ? "text-primary/80"
                                     : "text-muted-foreground"

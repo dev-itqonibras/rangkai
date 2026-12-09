@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Blend,
   Maximize2,
   Minimize2,
   Pause,
@@ -14,10 +15,12 @@ import { Button } from "@/components/ui/button";
 import { FILTER_OPTIONS, FONT_OPTIONS } from "@/lib/presets";
 import {
   ASPECT_RATIOS,
+  hasAspectMismatch,
   type TextStyleState,
   type VideoSourceInfo,
 } from "@/lib/types";
 import {
+  drawQuoteText,
   isDarkHexColor,
   TEXT_BOX_WIDTH_RATIO,
 } from "@/lib/video/canvas-renderer";
@@ -32,6 +35,7 @@ interface VideoPreviewProps {
   onSelectText?: () => void;
   onChangePosition?: (x: number, y: number) => void;
   onCycleAspectRatio?: () => void;
+  onToggleVideoFit?: () => void;
   fillHeight?: boolean;
   isTrimming?: boolean;
   trimPreviewTime?: number | null;
@@ -45,6 +49,133 @@ function formatTime(sec: number): string {
   return `${mins}:${rem.toString().padStart(2, "0")}`;
 }
 
+/**
+ * Lightweight low-res blurred background canvas synced directly to the active <video>
+ * so there is zero playback desync and zero extra hardware video decoder overhead on mobile.
+ */
+function BlurredVideoBackdrop({
+  videoRef,
+  cssFilter,
+  active,
+}: {
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  cssFilter: string;
+  active: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    let rafId = 0;
+
+    const paint = () => {
+      const vid = videoRef.current;
+      const canvas = canvasRef.current;
+      if (vid && canvas && vid.readyState >= 2 && vid.videoWidth > 0) {
+        const ctx = canvas.getContext("2d", { alpha: false });
+        if (ctx) {
+          const cw = canvas.width;
+          const ch = canvas.height;
+          const vw = vid.videoWidth;
+          const vh = vid.videoHeight;
+          const srcRatio = vw / vh;
+          const dstRatio = cw / ch;
+
+          let sx = 0;
+          let sy = 0;
+          let sw = vw;
+          let sh = vh;
+          if (srcRatio > dstRatio) {
+            sw = vh * dstRatio;
+            sx = (vw - sw) / 2;
+          } else {
+            sh = vw / dstRatio;
+            sy = (vh - sh) / 2;
+          }
+          ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, cw, ch);
+        }
+      }
+      rafId = window.requestAnimationFrame(paint);
+    };
+
+    rafId = window.requestAnimationFrame(paint);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [videoRef, active]);
+
+  if (!active) return null;
+
+  const baseFilter = cssFilter !== "none" ? `${cssFilter} ` : "";
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={120}
+      height={214}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover"
+      style={{
+        filter: `${baseFilter}blur(16px) brightness(0.72)`,
+      }}
+    />
+  );
+}
+
+/**
+ * Renders the exact Canvas 2D Instagram merged-backdrop + quote text onto a DPR-scaled
+ * overlay canvas so live preview matches exported MP4 1:1 with zero seams or gaps.
+ */
+function SoftBoxCanvasOverlay({
+  text,
+  style,
+  stageWidth,
+  stageHeight,
+}: {
+  text: string;
+  style: TextStyleState;
+  stageWidth: number;
+  stageHeight: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || stageWidth <= 0 || stageHeight <= 0) return;
+
+    const render = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.round(stageWidth * dpr);
+      const h = Math.round(stageHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+      drawQuoteText(ctx, text, style, w, h);
+    };
+
+    render();
+    let active = true;
+    if (typeof document !== "undefined" && "fonts" in document) {
+      document.fonts.ready.then(() => {
+        if (active) render();
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [text, style, stageWidth, stageHeight]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full"
+    />
+  );
+}
+
 export function VideoPreview({
   video,
   quote,
@@ -55,6 +186,7 @@ export function VideoPreview({
   onSelectText,
   onChangePosition,
   onCycleAspectRatio,
+  onToggleVideoFit,
   fillHeight = false,
   isTrimming = false,
   trimPreviewTime = null,
@@ -67,8 +199,8 @@ export function VideoPreview({
   const scrubberRef = useRef<HTMLDivElement>(null);
   const fullscreenScrubberRef = useRef<HTMLDivElement>(null);
 
-  const [containerWidth, setContainerWidth] = useState(240);
-  const [fullscreenWidth, setFullscreenWidth] = useState(360);
+  const [containerSize, setContainerSize] = useState({ width: 240, height: 427 });
+  const [fullscreenSize, setFullscreenSize] = useState({ width: 360, height: 640 });
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [isDraggingText, setIsDraggingText] = useState(false);
@@ -83,35 +215,45 @@ export function VideoPreview({
   const filterOption = FILTER_OPTIONS[style.filterId] ?? FILTER_OPTIONS.original;
   const fontOption = FONT_OPTIONS[style.fontId];
   const ratioSpec = ASPECT_RATIOS[style.aspectRatio] ?? ASPECT_RATIOS["9:16"];
+  const ratioMismatch = hasAspectMismatch(
+    video.width,
+    video.height,
+    style.aspectRatio
+  );
+  const useBlurFill = style.videoFit === "blur-fill" && ratioMismatch;
   const clipDuration = Math.max(0.1, video.clipDuration);
 
-  // Measure normal preview container width for 1:1 font scaling
+  // Measure normal preview container size for 1:1 font & backdrop scaling
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const updateWidth = () => {
+    const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0) setContainerWidth(rect.width);
+      if (rect.width > 0 && rect.height > 0) {
+        setContainerSize({ width: rect.width, height: rect.height });
+      }
     };
-    updateWidth();
+    updateSize();
 
-    const observer = new ResizeObserver(updateWidth);
+    const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  // Measure fullscreen stage width when open
+  // Measure fullscreen stage size when open
   useEffect(() => {
     if (!isFullscreen) return;
     const el = fullscreenStageRef.current;
     if (!el) return;
-    const updateWidth = () => {
+    const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0) setFullscreenWidth(rect.width);
+      if (rect.width > 0 && rect.height > 0) {
+        setFullscreenSize({ width: rect.width, height: rect.height });
+      }
     };
-    updateWidth();
+    updateSize();
 
-    const observer = new ResizeObserver(updateWidth);
+    const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
   }, [isFullscreen]);
@@ -358,7 +500,11 @@ export function VideoPreview({
   const darkText = isDarkHexColor(style.textColor);
   const progressPercent = Math.min(100, Math.max(0, (currentOffset / clipDuration) * 100));
 
-  const renderQuoteOverlay = (stageWidth: number, allowDrag: boolean) => {
+  const renderQuoteOverlay = (
+    stageWidth: number,
+    stageHeight: number,
+    allowDrag: boolean
+  ) => {
     const hasRealQuote = quote.trim().length > 0;
     const displayText = hasRealQuote ? quote : placeholderQuote?.trim() ?? "";
     if (displayText.length === 0) return null;
@@ -378,6 +524,10 @@ export function VideoPreview({
     const posY = isPlaceholder ? 50 : style.y;
     const textAlign = isPlaceholder ? "center" : style.align;
     const canDrag = allowDrag && !isPlaceholder;
+    const useCanvasSoftBox = style.backdrop === "soft-box";
+    const effectiveStyle: TextStyleState = isPlaceholder
+      ? { ...style, x: 50, y: 50, align: "center" }
+      : style;
 
     const handleTextKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (!canDrag || !onChangePosition) return;
@@ -402,54 +552,56 @@ export function VideoPreview({
     };
 
     return (
-      <div
-        role={canDrag ? "group" : undefined}
-        tabIndex={canDrag ? 0 : undefined}
-        aria-label={
-          canDrag
-            ? "Posisi teks quote. Geser atau tekan tombol panah untuk memindahkan."
-            : undefined
-        }
-        onKeyDown={canDrag ? handleTextKeyDown : undefined}
-        onPointerDown={canDrag ? handleTextPointerDown : undefined}
-        onPointerMove={canDrag ? handleTextPointerMove : undefined}
-        onPointerUp={canDrag ? handleTextPointerUp : undefined}
-        onPointerCancel={canDrag ? handleTextPointerUp : undefined}
-        className={`absolute select-none outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring ${
-          canDrag
-            ? isDraggingText
-              ? "cursor-grabbing touch-none ring-1 ring-primary"
-              : isTextSelected
-                ? "cursor-grab touch-none ring-1 ring-primary/85"
-                : "cursor-grab touch-none"
-            : "pointer-events-none"
-        }`}
-        style={{
-          left: `${posX}%`,
-          top: `${posY}%`,
-          transform: "translate(-50%, -50%)",
-          width: `${TEXT_BOX_WIDTH_RATIO * 100}%`,
-          textAlign,
-        }}
-      >
+      <>
+        {useCanvasSoftBox && (
+          <SoftBoxCanvasOverlay
+            text={displayText}
+            style={effectiveStyle}
+            stageWidth={stageWidth}
+            stageHeight={stageHeight}
+          />
+        )}
+
         <div
-          className="max-w-full whitespace-pre-wrap break-words"
+          role={canDrag ? "group" : undefined}
+          tabIndex={canDrag ? 0 : undefined}
+          aria-label={
+            canDrag
+              ? "Posisi teks quote. Geser atau tekan tombol panah untuk memindahkan."
+              : undefined
+          }
+          onKeyDown={canDrag ? handleTextKeyDown : undefined}
+          onPointerDown={canDrag ? handleTextPointerDown : undefined}
+          onPointerMove={canDrag ? handleTextPointerMove : undefined}
+          onPointerUp={canDrag ? handleTextPointerUp : undefined}
+          onPointerCancel={canDrag ? handleTextPointerUp : undefined}
+          className={`absolute select-none outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring ${
+            canDrag
+              ? isDraggingText
+                ? "cursor-grabbing touch-none ring-1 ring-primary"
+                : isTextSelected
+                  ? "cursor-grab touch-none ring-1 ring-primary/85"
+                  : "cursor-grab touch-none"
+              : "pointer-events-none"
+          }`}
           style={{
-            fontFamily: fontOption.fontFamily,
-            fontWeight: fontOption.weight,
-            fontSize: `${computedFontSize}px`,
-            lineHeight:
-              style.backdrop === "soft-box"
-                ? Math.max(fontOption.lineHeight, 1.44)
-                : fontOption.lineHeight,
-            color: style.textColor,
+            left: `${posX}%`,
+            top: `${posY}%`,
+            transform: "translate(-50%, -50%)",
+            width: `${TEXT_BOX_WIDTH_RATIO * 100}%`,
+            textAlign,
           }}
         >
-          <span
+          <div
+            className={`max-w-full whitespace-pre-wrap break-words ${
+              useCanvasSoftBox ? "opacity-0" : ""
+            }`}
             style={{
-              display: "inline",
-              boxDecorationBreak: "clone",
-              WebkitBoxDecorationBreak: "clone",
+              fontFamily: fontOption.fontFamily,
+              fontWeight: fontOption.weight,
+              fontSize: `${computedFontSize}px`,
+              lineHeight: fontOption.lineHeight,
+              color: style.textColor,
               WebkitTextStroke:
                 style.backdrop === "outline"
                   ? `${strokeWidthPx}px ${strokeColor}`
@@ -462,26 +614,13 @@ export function VideoPreview({
                     ? "0 1px 6px rgba(255,255,255,0.7)"
                     : "0 2px 8px rgba(0,0,0,0.8)"
                   : "none",
-              backgroundColor:
-                style.backdrop === "soft-box"
-                  ? darkText
-                    ? "rgba(255, 255, 255, 0.78)"
-                    : "rgba(10, 10, 14, 0.56)"
-                  : "transparent",
-              padding:
-                style.backdrop === "soft-box"
-                  ? `${Math.max(2, Math.round(10 * scaleRatio))}px ${Math.max(6, Math.round(22 * scaleRatio))}px`
-                  : "2px 4px",
-              borderRadius:
-                style.backdrop === "soft-box"
-                  ? `${Math.max(5, Math.round(18 * scaleRatio))}px`
-                  : undefined,
+              padding: "2px 4px",
             }}
           >
             {displayText}
-          </span>
+          </div>
         </div>
-      </div>
+      </>
     );
   };
 
@@ -573,6 +712,25 @@ export function VideoPreview({
             aria-label="Kontrol tampilan dan rasio"
             className="inline-flex items-center overflow-hidden rounded-md border border-border bg-secondary divide-x divide-border"
           >
+            {onToggleVideoFit && !inFullscreen && ratioMismatch && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={
+                  useBlurFill
+                    ? "Mode latar blur aktif, ketuk untuk potong penuh"
+                    : "Mode potong penuh aktif, ketuk untuk latar blur"
+                }
+                onClick={onToggleVideoFit}
+                className={`h-9 gap-1 rounded-none px-2.5 text-xs font-medium hover:bg-accent ${
+                  useBlurFill ? "text-primary" : "text-foreground"
+                }`}
+              >
+                <Blend className="size-3.5" aria-hidden="true" />
+                <span>{useBlurFill ? "Blur" : "Penuh"}</span>
+              </Button>
+            )}
             {onCycleAspectRatio && !inFullscreen && (
               <Button
                 type="button"
@@ -632,6 +790,12 @@ export function VideoPreview({
                 : "w-full"
             }`}
           >
+            <BlurredVideoBackdrop
+              videoRef={videoRef}
+              cssFilter={filterOption.cssFilter}
+              active={useBlurFill && !isFullscreen}
+            />
+
             <video
               ref={videoRef}
               src={video.objectUrl}
@@ -641,7 +805,9 @@ export function VideoPreview({
               playsInline
               loop
               onClick={interactiveDrag ? undefined : togglePlay}
-              className="h-full w-full object-cover"
+              className={`relative h-full w-full ${
+                useBlurFill ? "object-contain" : "object-cover"
+              }`}
               style={{
                 filter:
                   filterOption.cssFilter === "none"
@@ -692,7 +858,7 @@ export function VideoPreview({
               </>
             )}
 
-            {renderQuoteOverlay(containerWidth, interactiveDrag)}
+            {renderQuoteOverlay(containerSize.width, containerSize.height, interactiveDrag)}
           </div>
         </div>
 
@@ -715,6 +881,12 @@ export function VideoPreview({
               style={{ aspectRatio: ratioSpec.cssAspect }}
               className="relative max-h-[calc(100dvh-108px)] max-w-full overflow-hidden rounded-none bg-black"
             >
+              <BlurredVideoBackdrop
+                videoRef={fullscreenVideoRef}
+                cssFilter={filterOption.cssFilter}
+                active={useBlurFill && isFullscreen}
+              />
+
               <video
                 ref={fullscreenVideoRef}
                 src={video.objectUrl}
@@ -724,7 +896,9 @@ export function VideoPreview({
                 playsInline
                 loop
                 onClick={togglePlay}
-                className="h-full w-full object-cover"
+                className={`relative h-full w-full ${
+                  useBlurFill ? "object-contain" : "object-cover"
+                }`}
                 style={{
                   filter:
                     filterOption.cssFilter === "none"
@@ -749,7 +923,7 @@ export function VideoPreview({
                 />
               ) : null}
 
-              {renderQuoteOverlay(fullscreenWidth, false)}
+              {renderQuoteOverlay(fullscreenSize.width, fullscreenSize.height, false)}
             </div>
           </div>
 

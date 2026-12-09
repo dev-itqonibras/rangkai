@@ -19,6 +19,7 @@ import {
 import { DEFAULT_PRESET, getPresetById } from "@/lib/presets";
 import {
   ASPECT_RATIO_ORDER,
+  hasAspectMismatch,
   MAX_VIDEO_DURATION_SEC,
   type AspectRatioId,
   type ExportResult,
@@ -49,6 +50,7 @@ const INITIAL_PRESET = DEFAULT_PRESET;
 const DEFAULT_STYLE: TextStyleState = {
   presetId: INITIAL_PRESET.id,
   aspectRatio: "9:16",
+  videoFit: "cover",
   filterId: INITIAL_PRESET.filterId,
   fontId: INITIAL_PRESET.fontId,
   textColor: INITIAL_PRESET.textColor,
@@ -479,7 +481,12 @@ export function RangkaiStudio() {
       hasManualPositionRef.current = false;
       placementCacheRef.current = {};
       framesCacheRef.current = {};
-      setStyle(DEFAULT_STYLE);
+      setStyle({
+        ...DEFAULT_STYLE,
+        videoFit: hasAspectMismatch(meta.width, meta.height, "9:16")
+          ? "blur-fill"
+          : "cover",
+      });
       setQuote("");
       setQuoteContext("");
       setAiQuotes([]);
@@ -600,6 +607,9 @@ export function RangkaiStudio() {
       setStyle({
         presetId: chosenPreset.id,
         aspectRatio: "9:16",
+        videoFit: hasAspectMismatch(meta.width, meta.height, "9:16")
+          ? "blur-fill"
+          : "cover",
         filterId: chosenPreset.filterId,
         fontId: chosenPreset.fontId,
         textColor: chosenPreset.textColor,
@@ -698,8 +708,16 @@ export function RangkaiStudio() {
     const idx = ASPECT_RATIO_ORDER.indexOf(style.aspectRatio);
     const nextRatio =
       ASPECT_RATIO_ORDER[(idx + 1) % ASPECT_RATIO_ORDER.length] ?? "9:16";
+    const nextVideoFit =
+      video && hasAspectMismatch(video.width, video.height, nextRatio)
+        ? "blur-fill"
+        : "cover";
 
-    setStyle((prev) => ({ ...prev, aspectRatio: nextRatio }));
+    setStyle((prev) => ({
+      ...prev,
+      aspectRatio: nextRatio,
+      videoFit: nextVideoFit,
+    }));
     if (exportResult) {
       URL.revokeObjectURL(exportResult.url);
       setExportResult(null);
@@ -713,6 +731,17 @@ export function RangkaiStudio() {
         nextRatio,
         !hasManualPositionRef.current
       );
+    }
+  };
+
+  const handleToggleVideoFit = () => {
+    setStyle((prev) => ({
+      ...prev,
+      videoFit: prev.videoFit === "blur-fill" ? "cover" : "blur-fill",
+    }));
+    if (exportResult) {
+      URL.revokeObjectURL(exportResult.url);
+      setExportResult(null);
     }
   };
 
@@ -951,6 +980,7 @@ export function RangkaiStudio() {
             onUpdateStyle={handleUpdateStyle}
             onSelectAiPosition={handleSelectAiPosition}
             onCycleAspectRatio={handleCycleAspectRatio}
+            onToggleVideoFit={handleToggleVideoFit}
           />
         )}
 

@@ -12,6 +12,7 @@ import {
   ASPECT_RATIOS,
   EXPORT_FPS,
   EXPORT_VIDEO_BITRATE,
+  hasAspectMismatch,
   type ExportResult,
   type RenderProgress,
   type TextStyleState,
@@ -84,6 +85,24 @@ async function exportWithMediabunny(
     target,
   });
 
+  const useBlurFill =
+    style.videoFit === "blur-fill" &&
+    hasAspectMismatch(video.width, video.height, style.aspectRatio);
+
+  // Small reusable offscreen canvas for fast blur background compositing on mobile
+  const blurCanvas = useBlurFill ? document.createElement("canvas") : null;
+  const blurW = 180;
+  const blurH = Math.round((blurW * exportH) / exportW);
+  if (blurCanvas) {
+    blurCanvas.width = blurW;
+    blurCanvas.height = blurH;
+  }
+  const blurCtx = blurCanvas?.getContext("2d", { alpha: false }) ?? null;
+  const baseFilter =
+    filterOption.cssFilter && filterOption.cssFilter !== "none"
+      ? filterOption.cssFilter
+      : "";
+
   const trimEnd = Math.min(video.duration, video.trimStart + video.clipDuration);
 
   try {
@@ -97,9 +116,9 @@ async function exportWithMediabunny(
         end: trimEnd > video.trimStart ? trimEnd : undefined,
       },
       video: {
-        width: exportW,
-        height: exportH,
-        fit: "cover",
+        ...(useBlurFill
+          ? {}
+          : { width: exportW, height: exportH, fit: "cover" as const }),
         allowTransformationMetadata: false,
         frameRate: EXPORT_FPS,
         codec: "avc",
@@ -112,11 +131,55 @@ async function exportWithMediabunny(
           ctx.fillStyle = "#000000";
           ctx.fillRect(0, 0, exportW, exportH);
 
-          if (filterOption.cssFilter && filterOption.cssFilter !== "none") {
-            ctx.filter = filterOption.cssFilter;
+          if (useBlurFill) {
+            const sw = sample.displayWidth || video.width || exportW;
+            const sh = sample.displayHeight || video.height || exportH;
+            const srcRatio = sw / sh;
+            const dstRatio = exportW / exportH;
+
+            // 1. Blurred, slightly dimmed cover background via fast small offscreen canvas
+            if (blurCanvas && blurCtx) {
+              let bgW = blurW;
+              let bgH = blurH;
+              if (srcRatio > dstRatio) {
+                bgW = blurH * srcRatio;
+              } else {
+                bgH = blurW / srcRatio;
+              }
+              const bgX = (blurW - bgW) / 2;
+              const bgY = (blurH - bgH) / 2;
+              blurCtx.save();
+              blurCtx.fillStyle = "#000000";
+              blurCtx.fillRect(0, 0, blurW, blurH);
+              blurCtx.filter = `${baseFilter ? `${baseFilter} ` : ""}blur(10px) brightness(0.72)`;
+              sample.draw(blurCtx, bgX - 16, bgY - 16, bgW + 32, bgH + 32);
+              blurCtx.restore();
+              ctx.drawImage(blurCanvas, 0, 0, exportW, exportH);
+            }
+
+            // 2. Crisp contained foreground video centered
+            let fgW = exportW;
+            let fgH = exportH;
+            if (srcRatio > dstRatio) {
+              fgH = exportW / srcRatio;
+            } else {
+              fgW = exportH * srcRatio;
+            }
+            const fgX = (exportW - fgW) / 2;
+            const fgY = (exportH - fgH) / 2;
+
+            if (baseFilter) {
+              ctx.filter = baseFilter;
+            }
+            sample.draw(ctx, fgX, fgY, fgW, fgH);
+            ctx.filter = "none";
+          } else {
+            if (baseFilter) {
+              ctx.filter = baseFilter;
+            }
+            sample.draw(ctx, 0, 0, exportW, exportH);
+            ctx.filter = "none";
           }
-          sample.draw(ctx, 0, 0, exportW, exportH);
-          ctx.filter = "none";
 
           if (filterOption.overlayColor) {
             ctx.fillStyle = filterOption.overlayColor;

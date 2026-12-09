@@ -2,6 +2,20 @@ export type TextAlignOption = "left" | "center" | "right";
 
 export type AspectRatioId = "9:16" | "3:4" | "1:1";
 
+export type VideoFitMode = "cover" | "blur-fill";
+
+export function hasAspectMismatch(
+  videoWidth: number,
+  videoHeight: number,
+  aspectRatio: AspectRatioId
+): boolean {
+  if (videoWidth <= 0 || videoHeight <= 0) return false;
+  const spec = ASPECT_RATIOS[aspectRatio] ?? ASPECT_RATIOS["9:16"];
+  const sourceRatio = videoWidth / videoHeight;
+  const targetRatio = spec.width / spec.height;
+  return Math.abs(sourceRatio / targetRatio - 1) > 0.08;
+}
+
 export interface AspectRatioSpec {
   id: AspectRatioId;
   label: string;
@@ -129,6 +143,7 @@ export interface PlacementResult {
 export interface TextStyleState {
   presetId: string;
   aspectRatio: AspectRatioId;
+  videoFit: VideoFitMode;
   filterId: FilterId;
   fontId: FontId;
   textColor: string;
