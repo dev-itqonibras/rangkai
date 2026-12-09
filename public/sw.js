@@ -1,5 +1,12 @@
-const CACHE_NAME = "rangkai-shell-v2";
-const SHELL_ASSETS = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "rangkai-shell-v3";
+const SHELL_ASSETS = [
+  "/",
+  "/manifest.json",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+];
+const SHELL_ASSET_SET = new Set(SHELL_ASSETS);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -28,14 +35,20 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+
+  const isShellAsset = SHELL_ASSET_SET.has(url.pathname);
 
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && url.origin === self.location.origin) {
+        if (response.ok && isShellAsset) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => undefined);
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(request, copy))
+            .catch(() => undefined);
         }
         return response;
       })

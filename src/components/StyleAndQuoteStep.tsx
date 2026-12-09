@@ -492,10 +492,22 @@ export function StyleAndQuoteStep({
             aria-label="Menu edit video"
             className="flex shrink-0 items-center border-t border-border bg-background px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
           >
-            <div className="relative flex min-w-0 flex-1 items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5">
+              {canScrollLeft && (
+                <button
+                  type="button"
+                  tabIndex={isPanelOpen ? -1 : 0}
+                  aria-label="Geser menu ke kiri"
+                  onClick={() => scrollToolStrip(-120)}
+                  className="flex h-11 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                >
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                </button>
+              )}
+
               <div
                 ref={toolStripRef}
-                className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto"
+                className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
               >
                 {tools.map(({ id, label, Icon }) => (
                   <button
@@ -511,25 +523,13 @@ export function StyleAndQuoteStep({
                 ))}
               </div>
 
-              {canScrollLeft && (
-                <button
-                  type="button"
-                  tabIndex={isPanelOpen ? -1 : 0}
-                  aria-label="Geser menu ke kiri"
-                  onClick={() => scrollToolStrip(-120)}
-                  className="absolute inset-y-0 left-0 flex w-7 items-center justify-start bg-gradient-to-r from-background via-background/90 to-transparent text-muted-foreground hover:text-foreground"
-                >
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                </button>
-              )}
-
               {canScrollRight && (
                 <button
                   type="button"
                   tabIndex={isPanelOpen ? -1 : 0}
                   aria-label="Geser menu ke kanan"
                   onClick={() => scrollToolStrip(120)}
-                  className="absolute inset-y-0 right-0 flex w-7 items-center justify-end bg-gradient-to-l from-background via-background/90 to-transparent text-muted-foreground hover:text-foreground"
+                  className="flex h-11 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
                 >
                   <ChevronRight className="size-4" aria-hidden="true" />
                 </button>
@@ -658,6 +658,7 @@ export function StyleAndQuoteStep({
                         {/* AI Prompt Composer Box (single-line auto-grow + model selector & send inside) */}
                         <div className="rounded-xl border border-input bg-background p-2.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
                           <AutoTextarea
+                            aria-label="Ceritakan singkat isi videonya"
                             rows={1}
                             maxHeight={96}
                             value={quoteContext}
@@ -756,6 +757,7 @@ export function StyleAndQuoteStep({
                     ) : (
                       <div className="space-y-1.5">
                         <AutoTextarea
+                          aria-label="Tulis kata-kata quote"
                           rows={2}
                           maxHeight={120}
                           value={quote}

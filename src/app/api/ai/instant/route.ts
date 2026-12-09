@@ -7,13 +7,13 @@ import {
   sanitizeModelId,
   type GroqContentPart,
 } from "@/lib/ai-models";
+import {
+  extractJsonObject,
+  normalizePlacementOptions,
+  sanitizeQuote,
+} from "@/lib/ai-parsers";
 import { PRESETS } from "@/lib/presets";
 import { checkRateLimit, getClientIp, validateFrames } from "@/lib/rate-limit";
-import type {
-  PlacementOption,
-  PlacementResult,
-  TextAlignOption,
-} from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -48,106 +48,6 @@ Kembalikan HANYA JSON object persis dengan format:
     { "label": "Area bawah", "x": 50, "y": 68, "align": "center", "textColor": "#FFFFFF", "hasShadow": true }
   ]
 }`;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function sanitizeQuote(raw: string): string {
-  return raw
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
-    .replace(/!{2,}/g, ".")
-    .replace(/^["'“”]+|["'“”]+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-interface RawInstantPayload {
-  presetId?: unknown;
-  quotes?: unknown;
-  options?: unknown;
-}
-
-const FALLBACK_OPTIONS: [PlacementOption, PlacementOption, PlacementOption] = [
-  {
-    label: "Tengah atas",
-    x: 50,
-    y: 24,
-    align: "center",
-    textColor: "#FFFFFF",
-    hasShadow: true,
-  },
-  {
-    label: "Ruang kiri",
-    x: 42,
-    y: 34,
-    align: "left",
-    textColor: "#FFFFFF",
-    hasShadow: true,
-  },
-  {
-    label: "Tengah bawah",
-    x: 50,
-    y: 68,
-    align: "center",
-    textColor: "#FFFFFF",
-    hasShadow: true,
-  },
-];
-
-function normalizeOption(
-  raw: unknown,
-  fallback: PlacementOption,
-  preferCenter = false
-): PlacementOption {
-  if (!raw || typeof raw !== "object") return fallback;
-  const obj = raw as Record<string, unknown>;
-  const align: TextAlignOption = preferCenter
-    ? "center"
-    : obj.align === "left" || obj.align === "right" || obj.align === "center"
-      ? obj.align
-      : fallback.align;
-  const rawX =
-    typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : fallback.x;
-  const x = preferCenter
-    ? 50
-    : align === "left"
-      ? Math.round(clamp(rawX, 36, 46))
-      : align === "right"
-        ? Math.round(clamp(rawX, 54, 64))
-        : Math.round(clamp(rawX, 44, 56));
-  const y =
-    typeof obj.y === "number" && Number.isFinite(obj.y)
-      ? Math.round(clamp(obj.y, 16, 74))
-      : fallback.y;
-  const textColor =
-    obj.textColor === "#1A1A1A" || obj.textColor === "#FFFFFF"
-      ? obj.textColor
-      : fallback.textColor;
-  const hasShadow =
-    typeof obj.hasShadow === "boolean" ? obj.hasShadow : fallback.hasShadow;
-  const rawLabel = typeof obj.label === "string" ? obj.label.trim() : "";
-  const label = rawLabel.length > 0 ? rawLabel.slice(0, 22) : fallback.label;
-  return { label, x, y, align, textColor, hasShadow };
-}
-
-function parseInstantPayload(rawText: string): RawInstantPayload {
-  const cleaned = rawText
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-  try {
-    return JSON.parse(cleaned) as RawInstantPayload;
-  } catch {
-    const objMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (!objMatch) return {};
-    try {
-      return JSON.parse(objMatch[0]) as RawInstantPayload;
-    } catch {
-      return {};
-    }
-  }
-}
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
@@ -269,7 +169,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const parsed = parseInstantPayload(rawText);
+    const parsed = extractJsonObject(rawText);
 
     const presetId =
       typeof parsed.presetId === "string" &&
@@ -285,14 +185,7 @@ export async function POST(request: Request) {
           .slice(0, 3)
       : [];
 
-    const rawOptions = Array.isArray(parsed.options) ? parsed.options : [];
-    const placement: PlacementResult = {
-      options: [
-        normalizeOption(rawOptions[0], FALLBACK_OPTIONS[0], true),
-        normalizeOption(rawOptions[1], FALLBACK_OPTIONS[1], false),
-        normalizeOption(rawOptions[2], FALLBACK_OPTIONS[2], false),
-      ],
-    };
+    const placement = normalizePlacementOptions(parsed.options);
 
     return NextResponse.json({
       presetId,

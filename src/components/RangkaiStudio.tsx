@@ -257,7 +257,7 @@ export function RangkaiStudio() {
     selectedModelRef.current = selectedModel;
   }, [selectedModel]);
 
-  // Fetch dynamic Gemini models list once on mount
+  // Fetch dynamic Groq models list once on mount
   useEffect(() => {
     let active = true;
     const loadModels = async () => {

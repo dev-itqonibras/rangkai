@@ -317,6 +317,7 @@ export function InstantPreviewStep({
           ) : (
             <div className="flex h-full w-full flex-col justify-center gap-1">
               <AutoTextarea
+                aria-label="Tulis kata-kata quote"
                 rows={2}
                 maxHeight={68}
                 value={quote}

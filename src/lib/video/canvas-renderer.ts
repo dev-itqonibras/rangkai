@@ -130,7 +130,7 @@ function wrapTextLines(
   return lines;
 }
 
-function isDarkHexColor(hex: string): boolean {
+export function isDarkHexColor(hex: string): boolean {
   const clean = hex.replace("#", "");
   if (clean.length !== 6) return false;
   const r = parseInt(clean.slice(0, 2), 16);

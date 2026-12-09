@@ -95,41 +95,6 @@
   }
 }
 
-/* Custom clean range slider for Step 2 controls */
-input[type="range"].rangkai-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 8px;
-  border-radius: 9999px;
-  background: #2b2b33;
-}
-
-input[type="range"].rangkai-slider:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 4px;
-}
-
-input[type="range"].rangkai-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 9999px;
-  background: #e6a96b;
-  border: 3px solid #0c0c0e;
-  cursor: pointer;
-}
-
-input[type="range"].rangkai-slider::-moz-range-thumb {
-  width: 26px;
-  height: 26px;
-  border-radius: 9999px;
-  background: #e6a96b;
-  border: 3px solid #0c0c0e;
-  cursor: pointer;
-}
-
 /* Hide scrollbars on horizontal preset strip while keeping touch scroll */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

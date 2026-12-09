@@ -9,9 +9,6 @@ export const GROQ_API_BASE = "https://api.groq.com/openai/v1";
 export const DEFAULT_GROQ_MODEL =
   process.env.GROQ_DEFAULT_MODEL?.trim() || "openai/gpt-oss-120b";
 
-export const DEFAULT_GROQ_VISION_MODEL =
-  process.env.GROQ_VISION_MODEL?.trim() || "qwen/qwen3.8-27b";
-
 export const FALLBACK_AI_MODELS: AiModelOption[] = [
   {
     id: "openai/gpt-oss-120b",
@@ -207,7 +204,85 @@ export async function callGroqChat(params: {
   return data.choices?.[0]?.message?.content?.trim() ?? "";
 }
 
-let cachedActiveVisionModel: { expiresAt: number; modelId: string | null } | null = null;
+const MODELS_CACHE_TTL_MS = 10 * 60 * 1000;
+let cachedGroqModels: {
+  expiresAt: number;
+  models: AiModelOption[];
+  defaultModel: string;
+} | null = null;
+
+/**
+ * Fetches and caches active eligible models on the user's Groq account (10-min TTL).
+ */
+export async function listActiveGroqModels(apiKey: string): Promise<{
+  models: AiModelOption[];
+  defaultModel: string;
+  source: "api" | "fallback";
+}> {
+  if (cachedGroqModels && Date.now() < cachedGroqModels.expiresAt) {
+    return {
+      models: cachedGroqModels.models,
+      defaultModel: cachedGroqModels.defaultModel,
+      source: "api",
+    };
+  }
+
+  try {
+    const res = await fetch(`${GROQ_API_BASE}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      throw new Error(`Groq models API returned ${res.status}`);
+    }
+
+    const payload = (await res.json()) as {
+      data?: Array<{ id?: string; active?: boolean }>;
+    };
+    const seen = new Set<string>();
+    const discovered: AiModelOption[] = [];
+
+    for (const item of payload.data ?? []) {
+      const id = item.id?.trim();
+      if (!id || item.active === false || seen.has(id)) continue;
+      if (!isEligibleGroqModel(id)) continue;
+
+      seen.add(id);
+      discovered.push({
+        id,
+        name: formatGroqModelName(id),
+        supportsVision: isVisionModel(id),
+      });
+    }
+
+    const models =
+      discovered.length > 0 ? sortAiModels(discovered) : FALLBACK_AI_MODELS;
+    const defaultModel = pickDefaultModel(models);
+
+    if (discovered.length > 0) {
+      cachedGroqModels = {
+        expiresAt: Date.now() + MODELS_CACHE_TTL_MS,
+        models,
+        defaultModel,
+      };
+    }
+
+    return {
+      models,
+      defaultModel,
+      source: discovered.length > 0 ? "api" : "fallback",
+    };
+  } catch (err) {
+    console.error("[ai-models] Failed to list Groq models:", err);
+    return {
+      models: FALLBACK_AI_MODELS,
+      defaultModel: pickDefaultModel(FALLBACK_AI_MODELS),
+      source: "fallback",
+    };
+  }
+}
 
 /**
  * Dynamically discovers an active Vision-capable model on the user's Groq account
@@ -221,45 +296,13 @@ export async function resolveGroqVisionModel(
     return preferredModel;
   }
 
-  if (cachedActiveVisionModel && Date.now() < cachedActiveVisionModel.expiresAt) {
-    return cachedActiveVisionModel.modelId;
+  const { models } = await listActiveGroqModels(apiKey);
+  const envVision = process.env.GROQ_VISION_MODEL?.trim();
+  if (envVision && models.some((m) => m.id === envVision)) {
+    return envVision;
   }
 
-  try {
-    const res = await fetch(`${GROQ_API_BASE}/models`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      cache: "no-store",
-    });
-    if (res.ok) {
-      const payload = (await res.json()) as {
-        data?: Array<{ id?: string; active?: boolean }>;
-      };
-      const activeIds = (payload.data ?? [])
-        .filter((m) => m.id && m.active !== false && isEligibleGroqModel(m.id))
-        .map((m) => m.id!.trim());
-
-      const envVision = process.env.GROQ_VISION_MODEL?.trim();
-      if (envVision && activeIds.includes(envVision)) {
-        cachedActiveVisionModel = {
-          expiresAt: Date.now() + 10 * 60 * 1000,
-          modelId: envVision,
-        };
-        return envVision;
-      }
-
-      const discoveredVision = activeIds.find((id) => isVisionModel(id)) ?? null;
-      cachedActiveVisionModel = {
-        expiresAt: Date.now() + 10 * 60 * 1000,
-        modelId: discoveredVision,
-      };
-      return discoveredVision;
-    }
-  } catch {
-    // Fall through cleanly
-  }
-
-  return null;
+  return models.find((m) => m.supportsVision)?.id ?? null;
 }
 
 export function formatGroqErrorMessage(err: unknown): {

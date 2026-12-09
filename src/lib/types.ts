@@ -165,7 +165,5 @@ export interface ExportResult {
 }
 
 export const MAX_VIDEO_DURATION_SEC = 90;
-export const EXPORT_WIDTH = 1080;
-export const EXPORT_HEIGHT = 1920;
 export const EXPORT_FPS = 30;
 export const EXPORT_VIDEO_BITRATE = 5_000_000;

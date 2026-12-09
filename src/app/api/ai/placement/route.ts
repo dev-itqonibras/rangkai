@@ -5,12 +5,12 @@ import {
   sanitizeModelId,
   type GroqContentPart,
 } from "@/lib/ai-models";
+import {
+  DEFAULT_PLACEMENT,
+  extractJsonObject,
+  normalizePlacementOptions,
+} from "@/lib/ai-parsers";
 import { checkRateLimit, getClientIp, validateFrames } from "@/lib/rate-limit";
-import type {
-  PlacementOption,
-  PlacementResult,
-  TextAlignOption,
-} from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -38,120 +38,6 @@ Kembalikan HANYA JSON object persis dengan format:
     { "label": "Sudut kanan", "x": 58, "y": 66, "align": "right", "textColor": "#FFFFFF", "hasShadow": true }
   ]
 }`;
-
-const DEFAULT_OPTIONS: [PlacementOption, PlacementOption, PlacementOption] = [
-  {
-    label: "Tengah atas",
-    x: 50,
-    y: 24,
-    align: "center",
-    textColor: "#FFFFFF",
-    hasShadow: true,
-  },
-  {
-    label: "Ruang kiri",
-    x: 42,
-    y: 34,
-    align: "left",
-    textColor: "#FFFFFF",
-    hasShadow: true,
-  },
-  {
-    label: "Tengah bawah",
-    x: 50,
-    y: 68,
-    align: "center",
-    textColor: "#FFFFFF",
-    hasShadow: true,
-  },
-];
-
-const DEFAULT_PLACEMENT: PlacementResult = {
-  options: DEFAULT_OPTIONS,
-};
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function normalizeOption(
-  raw: unknown,
-  fallback: PlacementOption,
-  preferCenter = false
-): PlacementOption {
-  if (!raw || typeof raw !== "object") return fallback;
-  const obj = raw as Record<string, unknown>;
-
-  const align: TextAlignOption = preferCenter
-    ? "center"
-    : obj.align === "left" || obj.align === "right" || obj.align === "center"
-      ? obj.align
-      : fallback.align;
-
-  const rawX =
-    typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : fallback.x;
-  const x = preferCenter
-    ? 50
-    : align === "left"
-      ? Math.round(clamp(rawX, 36, 46))
-      : align === "right"
-        ? Math.round(clamp(rawX, 54, 64))
-        : Math.round(clamp(rawX, 44, 56));
-
-  const y =
-    typeof obj.y === "number" && Number.isFinite(obj.y)
-      ? Math.round(clamp(obj.y, 16, 74))
-      : fallback.y;
-
-  const textColor =
-    obj.textColor === "#1A1A1A" || obj.textColor === "#FFFFFF"
-      ? obj.textColor
-      : fallback.textColor;
-
-  const hasShadow =
-    typeof obj.hasShadow === "boolean" ? obj.hasShadow : fallback.hasShadow;
-
-  const rawLabel = typeof obj.label === "string" ? obj.label.trim() : "";
-  const label = rawLabel.length > 0 ? rawLabel.slice(0, 22) : fallback.label;
-
-  return { label, x, y, align, textColor, hasShadow };
-}
-
-function parsePlacementJson(rawText: string): PlacementResult {
-  const cleaned = rawText
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-
-  let parsed: unknown = {};
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    const objMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (objMatch) {
-      try {
-        parsed = JSON.parse(objMatch[0]);
-      } catch {
-        parsed = {};
-      }
-    }
-  }
-
-  const rawOptions =
-    parsed &&
-    typeof parsed === "object" &&
-    Array.isArray((parsed as { options?: unknown }).options)
-      ? ((parsed as { options: unknown[] }).options)
-      : [];
-
-  return {
-    options: [
-      normalizeOption(rawOptions[0], DEFAULT_OPTIONS[0], true),
-      normalizeOption(rawOptions[1], DEFAULT_OPTIONS[1], false),
-      normalizeOption(rawOptions[2], DEFAULT_OPTIONS[2], false),
-    ],
-  };
-}
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
@@ -228,7 +114,8 @@ export async function POST(request: Request) {
       maxTokens: 450,
     });
 
-    const placement = parsePlacementJson(rawText);
+    const parsed = extractJsonObject(rawText);
+    const placement = normalizePlacementOptions(parsed.options);
     return NextResponse.json({ placement, fallback: false, model: activeModel });
   } catch (err) {
     console.error(`[/api/ai/placement] Groq error (model=${activeModel}):`, err);

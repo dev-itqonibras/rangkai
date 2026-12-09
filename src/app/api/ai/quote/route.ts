@@ -9,6 +9,7 @@ import {
   sanitizeModelId,
   type GroqContentPart,
 } from "@/lib/ai-models";
+import { sanitizeQuote } from "@/lib/ai-parsers";
 import { checkRateLimit, getClientIp, validateFrames } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -23,15 +24,6 @@ Aturan ketat:
 4. Gunakan ejaan bahasa Indonesia yang natural, mengalir, dan terasa tulus untuk orang dewasa/orang tua.
 5. Jika diberikan gambar dari video, sesuaikan suasana dan makna quote dengan isi visual video tersebut.
 6. Kembalikan HANYA JSON object dengan format persis: {"quotes": ["quote 1", "quote 2", "quote 3"]}.`;
-
-function sanitizeQuote(raw: string): string {
-  return raw
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
-    .replace(/!{2,}/g, ".")
-    .replace(/^["'“”]+|["'“”]+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 function parseQuotesPayload(rawText: string): string[] {
   const cleaned = rawText

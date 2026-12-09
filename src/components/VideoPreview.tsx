@@ -17,7 +17,10 @@ import {
   type TextStyleState,
   type VideoSourceInfo,
 } from "@/lib/types";
-import { TEXT_BOX_WIDTH_RATIO } from "@/lib/video/canvas-renderer";
+import {
+  isDarkHexColor,
+  TEXT_BOX_WIDTH_RATIO,
+} from "@/lib/video/canvas-renderer";
 
 interface VideoPreviewProps {
   video: VideoSourceInfo;
@@ -33,15 +36,6 @@ interface VideoPreviewProps {
   isTrimming?: boolean;
   trimPreviewTime?: number | null;
   trimRevision?: number;
-}
-
-function isDarkHex(hex: string): boolean {
-  const clean = hex.replace("#", "");
-  if (clean.length !== 6) return false;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.45;
 }
 
 function formatTime(sec: number): string {
@@ -361,7 +355,7 @@ export function VideoPreview({
     setSnappedCenter({ x: false, y: false });
   };
 
-  const darkText = isDarkHex(style.textColor);
+  const darkText = isDarkHexColor(style.textColor);
   const progressPercent = Math.min(100, Math.max(0, (currentOffset / clipDuration) * 100));
 
   const renderQuoteOverlay = (stageWidth: number, allowDrag: boolean) => {
@@ -385,13 +379,43 @@ export function VideoPreview({
     const textAlign = isPlaceholder ? "center" : style.align;
     const canDrag = allowDrag && !isPlaceholder;
 
+    const handleTextKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!canDrag || !onChangePosition) return;
+      const step = 2;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        onSelectText?.();
+        onChangePosition(Math.max(28, Math.round(style.x - step)), style.y);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        onSelectText?.();
+        onChangePosition(Math.min(72, Math.round(style.x + step)), style.y);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        onSelectText?.();
+        onChangePosition(style.x, Math.max(12, Math.round(style.y - step)));
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        onSelectText?.();
+        onChangePosition(style.x, Math.min(86, Math.round(style.y + step)));
+      }
+    };
+
     return (
       <div
+        role={canDrag ? "group" : undefined}
+        tabIndex={canDrag ? 0 : undefined}
+        aria-label={
+          canDrag
+            ? "Posisi teks quote. Geser atau tekan tombol panah untuk memindahkan."
+            : undefined
+        }
+        onKeyDown={canDrag ? handleTextKeyDown : undefined}
         onPointerDown={canDrag ? handleTextPointerDown : undefined}
         onPointerMove={canDrag ? handleTextPointerMove : undefined}
         onPointerUp={canDrag ? handleTextPointerUp : undefined}
         onPointerCancel={canDrag ? handleTextPointerUp : undefined}
-        className={`absolute select-none transition-shadow ${
+        className={`absolute select-none outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring ${
           canDrag
             ? isDraggingText
               ? "cursor-grabbing touch-none ring-1 ring-primary"
@@ -600,6 +624,8 @@ export function VideoPreview({
             <video
               ref={videoRef}
               src={video.objectUrl}
+              width={ratioSpec.width}
+              height={ratioSpec.height}
               muted={isMuted}
               playsInline
               loop
@@ -681,6 +707,8 @@ export function VideoPreview({
               <video
                 ref={fullscreenVideoRef}
                 src={video.objectUrl}
+                width={ratioSpec.width}
+                height={ratioSpec.height}
                 muted={isMuted}
                 playsInline
                 loop
