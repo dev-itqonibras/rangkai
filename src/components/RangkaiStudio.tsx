@@ -942,8 +942,11 @@ export function RangkaiStudio() {
         screen={screen}
         collapsed={screen === "editor" && activeTool !== null}
         disableBack={isExporting || isInstantProcessing}
+        disableActions={isGeneratingQuotes}
         onBack={handleHeaderBack}
         onExport={() => pushScreen("export")}
+        onAdjustInEditor={() => pushScreen("editor")}
+        onContinueToExport={() => pushScreen("export")}
       />
 
       <main
@@ -1003,8 +1006,6 @@ export function RangkaiStudio() {
             }}
             onSelectModel={handleSelectModel}
             onRegenerateQuotes={() => handleGenerateQuotes(true)}
-            onAdjustInEditor={() => pushScreen("editor")}
-            onContinueToExport={() => pushScreen("export")}
           />
         )}
 

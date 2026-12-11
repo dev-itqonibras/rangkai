@@ -8,7 +8,6 @@ import {
   Loader2,
   PenLine,
   RefreshCw,
-  SlidersHorizontal,
   Sparkles,
   Upload,
   Wand2,
@@ -262,8 +261,6 @@ interface InstantPreviewStepProps {
   onChangeQuoteContext: (ctx: string) => void;
   onSelectModel: (modelId: string) => void;
   onRegenerateQuotes: () => Promise<boolean>;
-  onAdjustInEditor: () => void;
-  onContinueToExport: () => void;
 }
 
 export function InstantPreviewStep({
@@ -282,12 +279,13 @@ export function InstantPreviewStep({
   onChangeQuoteContext,
   onSelectModel,
   onRegenerateQuotes,
-  onAdjustInEditor,
-  onContinueToExport,
 }: InstantPreviewStepProps) {
   const [panelMode, setPanelMode] = useState<"ai" | "prompt" | "manual">(
     aiQuotes.length > 0 ? "ai" : "manual"
   );
+
+  const activeTabClass =
+    "border-primary bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary";
 
   const handleRegenerateAndShow = async () => {
     const ok = await onRegenerateQuotes();
@@ -306,149 +304,130 @@ export function InstantPreviewStep({
         <VideoPreview video={video} quote={quote} style={style} fillHeight />
       </div>
 
-      {/* Fixed-Height Bottom Dock (212px + safe area) so preview never resizes across modes */}
-      <div className="flex h-[calc(212px+env(safe-area-inset-bottom))] shrink-0 flex-col justify-between border-t border-border bg-card px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold text-foreground">
-            {panelMode === "ai" ? (
-              <>
-                <Sparkles
-                  className="size-3.5 shrink-0 text-primary"
-                  aria-hidden="true"
-                />
-                <span className="truncate">Rekomendasi AI</span>
-              </>
-            ) : panelMode === "prompt" ? (
-              <>
-                <Wand2
-                  className="size-3.5 shrink-0 text-primary"
-                  aria-hidden="true"
-                />
-                <span className="truncate">Ubah Prompt & Model</span>
-              </>
-            ) : (
-              <>
-                <PenLine
-                  className="size-3.5 shrink-0 text-primary"
-                  aria-hidden="true"
-                />
-                <span className="truncate">Tulis Teks Sendiri</span>
-              </>
+      {/* Fixed-Height Bottom Dock (212px + safe area) dedicated cleanly to Quote & AI */}
+      <div className="flex h-[calc(212px+env(safe-area-inset-bottom))] shrink-0 flex-col justify-between gap-2.5 border-t border-border bg-card px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-3">
+        {/* Clean 3-Tab Segmented Switcher */}
+        <div className="grid shrink-0 grid-cols-3 gap-1 rounded-lg border border-border bg-background p-1">
+          <Button
+            type="button"
+            size="sm"
+            variant={panelMode === "ai" ? "outline" : "ghost"}
+            disabled={isGeneratingQuotes}
+            onClick={() => setPanelMode("ai")}
+            className={cn("h-8 text-xs", panelMode === "ai" && activeTabClass)}
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            <span>Pilihan AI</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={panelMode === "prompt" ? "outline" : "ghost"}
+            disabled={isGeneratingQuotes}
+            onClick={() => setPanelMode("prompt")}
+            className={cn(
+              "h-8 text-xs",
+              panelMode === "prompt" && activeTabClass
             )}
-          </span>
-
-          <div className="flex shrink-0 items-center gap-0.5">
-            {panelMode === "ai" ? (
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Buat ulang quote baru dengan prompt sama"
-                  disabled={isGeneratingQuotes}
-                  onClick={() => void handleRegenerateAndShow()}
-                  className="h-9 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <RefreshCw
-                    className={cn(
-                      "size-3.5",
-                      isGeneratingQuotes && "animate-spin text-primary"
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span>Ulang</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={isGeneratingQuotes}
-                  onClick={() => setPanelMode("prompt")}
-                  className="h-9 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <Wand2 className="size-3.5" aria-hidden="true" />
-                  <span>Prompt</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={isGeneratingQuotes}
-                  onClick={() => setPanelMode("manual")}
-                  className="-mr-2 h-9 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <PenLine className="size-3.5" aria-hidden="true" />
-                  <span>Tulis</span>
-                </Button>
-              </>
-            ) : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={isGeneratingQuotes}
-                onClick={() => setPanelMode("ai")}
-                className="-mr-2 h-9 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-              >
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                <span>Pilihan AI</span>
-              </Button>
+          >
+            <Wand2 className="size-3.5" aria-hidden="true" />
+            <span>Prompt</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={panelMode === "manual" ? "outline" : "ghost"}
+            disabled={isGeneratingQuotes}
+            onClick={() => setPanelMode("manual")}
+            className={cn(
+              "h-8 text-xs",
+              panelMode === "manual" && activeTabClass
             )}
-          </div>
+          >
+            <PenLine className="size-3.5" aria-hidden="true" />
+            <span>Tulis</span>
+          </Button>
         </div>
 
-        <div className="flex h-[88px] items-center">
-          {panelMode === "ai" && aiQuotes.length > 0 ? (
-            isGeneratingQuotes ? (
-              <div className="flex h-[78px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-background/70 text-xs text-muted-foreground">
-                <Loader2
-                  className="size-4 animate-spin text-primary"
-                  aria-hidden="true"
-                />
-                <span>Merangkai kata-kata baru...</span>
-              </div>
-            ) : (
-              <div className="flex w-full flex-col gap-1">
-                {quoteError && (
-                  <p className="truncate text-[11px] text-destructive">
-                    {quoteError}
+        {/* Roomy Content Body */}
+        <div className="flex min-h-0 flex-1 flex-col justify-between">
+          {panelMode === "ai" ? (
+            <>
+              <div className="flex flex-1 items-center">
+                {isGeneratingQuotes ? (
+                  <div className="flex h-[82px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-background/70 text-xs text-muted-foreground">
+                    <Loader2
+                      className="size-4 animate-spin text-primary"
+                      aria-hidden="true"
+                    />
+                    <span>Merangkai kata-kata baru...</span>
+                  </div>
+                ) : aiQuotes.length > 0 ? (
+                  <div className="flex w-full flex-col gap-1">
+                    {quoteError && (
+                      <p className="truncate text-[11px] text-destructive">
+                        {quoteError}
+                      </p>
+                    )}
+                    <div className="no-scrollbar -mx-1 flex w-full snap-x snap-mandatory gap-2.5 overflow-x-auto px-1">
+                      {aiQuotes.map((item, idx) => {
+                        const selected = quote === item;
+                        return (
+                          <button
+                            key={`${idx}-${item}`}
+                            type="button"
+                            onClick={() => onSelectQuote(item)}
+                            className={cn(
+                              "flex h-[82px] w-[260px] shrink-0 snap-start items-start justify-between gap-2.5 rounded-lg border p-3 text-left text-xs leading-relaxed transition-colors",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
+                            )}
+                          >
+                            <span className="line-clamp-3">{item}</span>
+                            {selected && (
+                              <Check
+                                className="mt-0.5 size-4 shrink-0 text-primary"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="w-full text-center text-xs text-muted-foreground">
+                    Belum ada rekomendasi AI.
                   </p>
                 )}
-                <div className="no-scrollbar -mx-1 flex w-full snap-x snap-mandatory gap-2.5 overflow-x-auto px-1">
-                  {aiQuotes.map((item, idx) => {
-                    const selected = quote === item;
-                    return (
-                      <button
-                        key={`${idx}-${item}`}
-                        type="button"
-                        onClick={() => onSelectQuote(item)}
-                        className={cn(
-                          "flex h-[78px] w-[260px] shrink-0 snap-start items-start justify-between gap-2.5 rounded-lg border p-3 text-left text-xs leading-relaxed transition-colors",
-                          selected
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-background text-foreground/90 hover:bg-secondary/60"
-                        )}
-                      >
-                        <span className="line-clamp-3">{item}</span>
-                        {selected && (
-                          <Check
-                            className="mt-0.5 size-4 shrink-0 text-primary"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
-            )
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isGeneratingQuotes}
+                onClick={() => void handleRegenerateAndShow()}
+                className="h-9 w-full shrink-0 text-xs"
+              >
+                <RefreshCw
+                  className={cn(
+                    "size-3.5",
+                    isGeneratingQuotes && "animate-spin text-primary"
+                  )}
+                  aria-hidden="true"
+                />
+                <span>Buat Kata-kata Baru</span>
+              </Button>
+            </>
           ) : panelMode === "prompt" ? (
-            <div className="flex h-full w-full flex-col justify-center">
-              <div className="rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
+            <div className="flex h-full flex-col justify-center gap-1.5">
+              <div className="rounded-xl border border-input bg-background p-2.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
                 <AutoTextarea
                   aria-label="Ubah cerita singkat untuk quote AI"
-                  rows={1}
-                  maxHeight={38}
+                  rows={2}
+                  maxHeight={62}
                   value={quoteContext}
                   disabled={isGeneratingQuotes}
                   onChange={(e) => onChangeQuoteContext(e.target.value)}
@@ -465,16 +444,16 @@ export function InstantPreviewStep({
                   }}
                   placeholder="Tulis gambaran baru untuk quote..."
                   maxLength={200}
-                  className="w-full bg-transparent text-xs leading-snug text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
+                  className="w-full bg-transparent px-0.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
                 />
-                <div className="mt-1.5 flex items-center justify-between gap-2">
+                <div className="mt-2 flex items-center justify-between gap-2 pt-0.5">
                   <select
                     id="instant-preview-model-select"
                     aria-label="Pilih model AI"
                     value={selectedModel}
                     disabled={isLoadingModels || isGeneratingQuotes}
                     onChange={(e) => onSelectModel(e.target.value)}
-                    className="h-7 max-w-[195px] truncate rounded-md border border-border bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
+                    className="h-8 max-w-[205px] truncate rounded-md border border-border bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
                   >
                     {aiModels.map((model) => (
                       <option key={model.id} value={model.id}>
@@ -491,66 +470,42 @@ export function InstantPreviewStep({
                       isGeneratingQuotes || quoteContext.trim().length === 0
                     }
                     onClick={() => void handleRegenerateAndShow()}
-                    className="h-7 w-7 shrink-0 rounded-md"
+                    className="h-8 w-8 shrink-0 rounded-lg"
                   >
                     {isGeneratingQuotes ? (
                       <Loader2
-                        className="size-3.5 animate-spin"
+                        className="size-4 animate-spin"
                         aria-hidden="true"
                       />
                     ) : (
-                      <ArrowUp className="size-3.5" aria-hidden="true" />
+                      <ArrowUp className="size-4" aria-hidden="true" />
                     )}
                   </Button>
                 </div>
               </div>
               {quoteError && (
-                <p className="mt-1 truncate text-[10px] text-destructive">
+                <p className="truncate text-[11px] text-destructive">
                   {quoteError}
                 </p>
               )}
             </div>
           ) : (
-            <div className="flex h-full w-full flex-col justify-center gap-1">
+            <div className="flex h-full flex-col justify-center gap-1.5">
               <AutoTextarea
                 aria-label="Tulis kata-kata quote"
-                rows={2}
-                maxHeight={68}
+                rows={3}
+                maxHeight={106}
                 value={quote}
                 onChange={(e) => onSelectQuote(e.target.value)}
                 placeholder="Tulis kata-kata quote Anda di sini..."
                 maxLength={160}
-                className="w-full rounded-md border border-input bg-background p-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                className="w-full rounded-lg border border-input bg-background p-3 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               />
-              <div className="flex justify-end text-[10px] leading-none text-muted-foreground">
+              <div className="flex justify-end text-[11px] leading-none text-muted-foreground">
                 {quote.length}/160
               </div>
             </div>
           )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            disabled={isGeneratingQuotes}
-            onClick={onAdjustInEditor}
-            className="w-full"
-          >
-            <SlidersHorizontal aria-hidden="true" />
-            <span>Sesuaikan</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="lg"
-            disabled={isGeneratingQuotes}
-            onClick={onContinueToExport}
-            className="w-full"
-          >
-            <span>Lanjut</span>
-          </Button>
         </div>
       </div>
     </section>

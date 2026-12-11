@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Download, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -15,16 +15,22 @@ interface StepHeaderProps {
   screen: AppScreen;
   collapsed?: boolean;
   disableBack?: boolean;
+  disableActions?: boolean;
   onBack?: () => void;
   onExport?: () => void;
+  onAdjustInEditor?: () => void;
+  onContinueToExport?: () => void;
 }
 
 export function StepHeader({
   screen,
   collapsed = false,
   disableBack = false,
+  disableActions = false,
   onBack,
   onExport,
+  onAdjustInEditor,
+  onContinueToExport,
 }: StepHeaderProps) {
   const showToolbar = screen !== "home";
 
@@ -61,6 +67,34 @@ export function StepHeader({
             >
               <ArrowLeft aria-hidden="true" />
             </Button>
+
+            {screen === "instant-preview" && (
+              <div className="flex items-center gap-2">
+                {onAdjustInEditor && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disableActions}
+                    onClick={onAdjustInEditor}
+                  >
+                    <SlidersHorizontal aria-hidden="true" />
+                    <span>Sesuaikan</span>
+                  </Button>
+                )}
+                {onContinueToExport && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={disableActions}
+                    onClick={onContinueToExport}
+                    className="active:opacity-90"
+                  >
+                    <span>Lanjut</span>
+                  </Button>
+                )}
+              </div>
+            )}
 
             {screen === "editor" && onExport && (
               <Button
