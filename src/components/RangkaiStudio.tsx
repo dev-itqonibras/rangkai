@@ -116,6 +116,7 @@ export function RangkaiStudio() {
   const hasManualPositionRef = useRef(false);
   const placementCacheRef = useRef<Partial<Record<AspectRatioId, PlacementResult>>>({});
   const framesCacheRef = useRef<Partial<Record<AspectRatioId, string[]>>>({});
+  const seenQuotesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     isExportingRef.current = isExporting;
@@ -498,6 +499,7 @@ export function RangkaiStudio() {
       setQuote("");
       setQuoteContext("");
       setAiQuotes([]);
+      seenQuotesRef.current = new Set();
       setQuoteError(null);
       setExportError(null);
       setAiPlacement(null);
@@ -631,9 +633,11 @@ export function RangkaiStudio() {
       if (Array.isArray(data.quotes) && data.quotes.length > 0) {
         setAiQuotes(data.quotes);
         setQuote(data.quotes[0]);
+        seenQuotesRef.current = new Set(data.quotes);
       } else {
         setAiQuotes([]);
         setQuote("");
+        seenQuotesRef.current = new Set();
       }
 
       const currentVersion = ++analysisVersionRef.current;
@@ -761,8 +765,8 @@ export function RangkaiStudio() {
     }
   };
 
-  const handleGenerateQuotes = async () => {
-    if (!video) return;
+  const handleGenerateQuotes = async (replaceCurrentQuote = false): Promise<boolean> => {
+    if (!video) return false;
     setQuoteError(null);
     setIsGeneratingQuotes(true);
 
@@ -778,6 +782,8 @@ export function RangkaiStudio() {
         setFrames(currentFrames);
       }
 
+      const excludeQuotes = Array.from(seenQuotesRef.current);
+
       const res = await fetch("/api/ai/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -785,6 +791,7 @@ export function RangkaiStudio() {
           context: quoteContext,
           frames: currentFrames,
           model: selectedModel,
+          excludeQuotes,
         }),
       });
 
@@ -804,16 +811,26 @@ export function RangkaiStudio() {
         handleSelectModel(data.model);
       }
 
-      setAiQuotes(data.quotes);
-      if (!quote.trim()) {
-        setQuote(data.quotes[0]);
+      for (const q of data.quotes) {
+        seenQuotesRef.current.add(q);
       }
+
+      setAiQuotes(data.quotes);
+      if (replaceCurrentQuote || !quote.trim()) {
+        setQuote(data.quotes[0]);
+        if (exportResult) {
+          URL.revokeObjectURL(exportResult.url);
+          setExportResult(null);
+        }
+      }
+      return true;
     } catch (err) {
       setQuoteError(
         err instanceof Error
           ? err.message
           : "Gagal menghubungi AI. Silakan coba lagi atau tulis sendiri."
       );
+      return false;
     } finally {
       setIsGeneratingQuotes(false);
     }
@@ -865,6 +882,7 @@ export function RangkaiStudio() {
     setQuote("");
     setQuoteContext("");
     setAiQuotes([]);
+    seenQuotesRef.current = new Set();
     setQuoteError(null);
     setStyle(DEFAULT_STYLE);
     setAiPlacement(null);
@@ -952,10 +970,15 @@ export function RangkaiStudio() {
             selectedFile={instantFile}
             thumbnailUrl={instantThumbnailUrl}
             context={instantContext}
+            aiModels={aiModels}
+            defaultModel={defaultModel}
+            selectedModel={selectedModel}
+            isLoadingModels={isLoadingModels}
             isProcessing={isInstantProcessing}
             error={instantError}
             onSelectFile={handleSelectInstantFile}
             onChangeContext={setInstantContext}
+            onSelectModel={handleSelectModel}
             onSubmit={handleRunInstantAi}
           />
         )}
@@ -964,9 +987,22 @@ export function RangkaiStudio() {
           <InstantPreviewStep
             video={video}
             quote={quote}
+            quoteContext={quoteContext}
             aiQuotes={aiQuotes}
+            aiModels={aiModels}
+            defaultModel={defaultModel}
+            selectedModel={selectedModel}
+            isLoadingModels={isLoadingModels}
+            isGeneratingQuotes={isGeneratingQuotes}
+            quoteError={quoteError}
             style={style}
             onSelectQuote={handleChangeQuote}
+            onChangeQuoteContext={(ctx) => {
+              setQuoteContext(ctx);
+              setInstantContext(ctx);
+            }}
+            onSelectModel={handleSelectModel}
+            onRegenerateQuotes={() => handleGenerateQuotes(true)}
             onAdjustInEditor={() => pushScreen("editor")}
             onContinueToExport={() => pushScreen("export")}
           />
@@ -995,7 +1031,7 @@ export function RangkaiStudio() {
             onChangeQuote={handleChangeQuote}
             onChangeQuoteContext={setQuoteContext}
             onSelectModel={handleSelectModel}
-            onGenerateQuotes={handleGenerateQuotes}
+            onGenerateQuotes={() => void handleGenerateQuotes(false)}
             onUpdateStyle={handleUpdateStyle}
             onSelectAiPosition={handleSelectAiPosition}
             onCycleAspectRatio={handleCycleAspectRatio}

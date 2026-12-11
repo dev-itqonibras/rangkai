@@ -86,12 +86,18 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { context?: unknown; frames?: unknown; model?: unknown };
+  let body: {
+    context?: unknown;
+    frames?: unknown;
+    model?: unknown;
+    excludeQuotes?: unknown;
+  };
   try {
     body = (await request.json()) as {
       context?: unknown;
       frames?: unknown;
       model?: unknown;
+      excludeQuotes?: unknown;
     };
   } catch {
     return NextResponse.json(
@@ -103,6 +109,14 @@ export async function POST(request: Request) {
   const requestedModel = sanitizeModelId(body.model);
   const contextText =
     typeof body.context === "string" ? body.context.trim().slice(0, 280) : "";
+
+  const excludeQuotes = Array.isArray(body.excludeQuotes)
+    ? body.excludeQuotes
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim().slice(0, 180))
+        .filter((item) => item.length > 0)
+        .slice(-12)
+    : [];
 
   const { frames, error: frameError } = validateFrames(body.frames);
   if (frameError) {
@@ -127,15 +141,21 @@ export async function POST(request: Request) {
 
   const buildMessages = (targetModel: string) => {
     const canAttachImages = isVisionModel(targetModel) && frames.length > 0;
+    const excludeInstruction =
+      excludeQuotes.length > 0
+        ? ` PENTING: Jangan mengulang, meniru, atau memparafrasekan quote berikut yang sudah pernah dibuat sebelumnya: ${excludeQuotes
+            .map((q) => `"${q}"`)
+            .join(", ")}. Buat 3 ide, diksi, dan sudut pandang yang benar-benar baru.`
+        : "";
     const userPrompt = contextText
       ? `Cerita singkat dari pengguna: "${contextText}".${
           canAttachImages
             ? " Perhatikan juga suasana dari cuplikan video terlampir."
             : ""
-        } Buatkan 3 pilihan quote bahasa Indonesia yang estetik dan berbeda nuansanya (reflektif, syukur/hangat, dan tenang/puitis). Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`
+        } Buatkan 3 pilihan quote bahasa Indonesia yang estetik dan berbeda nuansanya (reflektif, syukur/hangat, dan tenang/puitis).${excludeInstruction} Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`
       : canAttachImages
-        ? `Amati suasana, cahaya, dan momen dari cuplikan video terlampir. Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan sangat cocok dengan momen di video ini. Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`
-        : `Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan hangat untuk video momen harian di Reels. Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`;
+        ? `Amati suasana, cahaya, dan momen dari cuplikan video terlampir. Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan sangat cocok dengan momen di video ini.${excludeInstruction} Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`
+        : `Buatkan 3 pilihan quote bahasa Indonesia yang estetik, tenang, dewasa, dan hangat untuk video momen harian di Reels.${excludeInstruction} Kembalikan dalam JSON {"quotes": ["...", "...", "..."]}.`;
 
     const userContent: string | GroqContentPart[] = canAttachImages
       ? [
@@ -155,6 +175,8 @@ export async function POST(request: Request) {
     ];
   };
 
+  const temperature = excludeQuotes.length > 0 ? 0.92 : 0.85;
+
   try {
     let rawText = "";
     try {
@@ -162,7 +184,7 @@ export async function POST(request: Request) {
         apiKey,
         model: activeModel,
         messages: buildMessages(activeModel),
-        temperature: 0.85,
+        temperature,
         jsonObject: true,
         maxTokens: 1500,
       });
@@ -178,7 +200,7 @@ export async function POST(request: Request) {
           apiKey,
           model: activeModel,
           messages: buildMessages(activeModel),
-          temperature: 0.85,
+          temperature,
           jsonObject: true,
           maxTokens: 1500,
         });
@@ -187,7 +209,12 @@ export async function POST(request: Request) {
       }
     }
 
-    const quotes = parseQuotesPayload(rawText);
+    const parsedQuotes = parseQuotesPayload(rawText);
+    const excludeSet = new Set(excludeQuotes.map((q) => q.toLowerCase()));
+    const freshQuotes = parsedQuotes.filter(
+      (q) => !excludeSet.has(q.toLowerCase())
+    );
+    const quotes = freshQuotes.length > 0 ? freshQuotes : parsedQuotes;
     if (quotes.length === 0) {
       throw new Error("AI tidak menghasilkan quote.");
     }
