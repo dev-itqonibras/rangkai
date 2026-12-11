@@ -114,6 +114,9 @@ export function RangkaiStudio() {
   const activeToolRef = useRef<EditorToolId | null>(null);
   const hasInstantDraftRef = useRef(false);
   const hasManualPositionRef = useRef(false);
+  const historyDepthRef = useRef(0);
+  const ignorePopCountRef = useRef(0);
+  const pendingLeaveConfirmRef = useRef(false);
   const placementCacheRef = useRef<Partial<Record<AspectRatioId, PlacementResult>>>({});
   const framesCacheRef = useRef<Partial<Record<AspectRatioId, string[]>>>({});
   const seenQuotesRef = useRef<Set<string>>(new Set());
@@ -139,13 +142,24 @@ export function RangkaiStudio() {
       instantFile !== null || instantContext.trim().length > 0;
   }, [instantFile, instantContext]);
 
-  const pushSentinel = useCallback(() => {
+  const pushHistoryEntry = useCallback(() => {
     if (typeof window === "undefined") return;
+    const nextDepth = historyDepthRef.current + 1;
+    historyDepthRef.current = nextDepth;
     const baseState =
       window.history.state && typeof window.history.state === "object"
         ? window.history.state
         : {};
-    window.history.pushState({ ...baseState, rangkaiGuard: true }, "");
+    window.history.pushState({ ...baseState, rangkaiDepth: nextDepth }, "");
+  }, []);
+
+  const rewindHistory = useCallback((steps: number) => {
+    if (typeof window === "undefined" || steps <= 0) return;
+    const clamped = Math.min(steps, historyDepthRef.current);
+    if (clamped <= 0) return;
+    historyDepthRef.current -= clamped;
+    ignorePopCountRef.current += 1;
+    window.history.go(-clamped);
   }, []);
 
   const resetInstantForm = useCallback(() => {
@@ -176,76 +190,7 @@ export function RangkaiStudio() {
     }
   }, []);
 
-  // Flutter-like SPA back stack without URL hash churn
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const handlePopState = () => {
-      // Block accidental Back while rendering or running Instant AI
-      if (isExportingRef.current || isInstantProcessingRef.current) {
-        pushSentinel();
-        return;
-      }
-
-      const currentStack = stackRef.current;
-      const top = currentStack[currentStack.length - 1] ?? "home";
-
-      // 1. If a bottom menu panel is open in Editor, close it smoothly without leaving Editor
-      if (top === "editor" && activeToolRef.current !== null) {
-        setActiveTool(null);
-        pushSentinel();
-        return;
-      }
-
-      // 2. Guard leaving Editor (to Home), Instant Preview, or filled Instant Form
-      if (
-        (top === "editor" &&
-          currentStack.length === 2 &&
-          currentStack[0] === "home") ||
-        top === "instant-preview" ||
-        (top === "instant-form" && hasInstantDraftRef.current)
-      ) {
-        setShowLeaveConfirm(true);
-        pushSentinel();
-        return;
-      }
-
-      // 3. Normal Flutter Navigator.pop() within our in-app stack
-      if (currentStack.length > 1) {
-        const nextStack = currentStack.slice(0, -1);
-        const nextTop = nextStack[nextStack.length - 1] ?? "home";
-        if (top === "instant-form" && nextTop === "home") {
-          resetInstantForm();
-        }
-        stackRef.current = nextStack;
-        setScreenStack(nextStack);
-        setActiveTool(null);
-        if (nextStack.length > 1) {
-          pushSentinel();
-        }
-      }
-    };
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, [pushSentinel, resetInstantForm]);
-
-  const pushScreen = useCallback(
-    (nextScreen: AppScreen) => {
-      const wasAtRoot = stackRef.current.length === 1;
-      const nextStack = [...stackRef.current, nextScreen];
-      stackRef.current = nextStack;
-      setScreenStack(nextStack);
-      setActiveTool(null);
-      // Maintain 1 guard entry above root so hardware Back always enters handlePopState
-      if (wasAtRoot) {
-        pushSentinel();
-      }
-    },
-    [pushSentinel]
-  );
-
-  const popScreen = useCallback(() => {
+  const commitPopOneScreen = useCallback(() => {
     const currentStack = stackRef.current;
     if (currentStack.length <= 1) return;
     const top = currentStack[currentStack.length - 1];
@@ -256,12 +201,112 @@ export function RangkaiStudio() {
     }
     stackRef.current = nextStack;
     setScreenStack(nextStack);
+    activeToolRef.current = null;
     setActiveTool(null);
   }, [resetInstantForm]);
 
-  const handleSelectTool = useCallback((nextTool: EditorToolId | null) => {
-    setActiveTool(nextTool);
-  }, []);
+  // 1-to-1 gesture-backed SPA history stack (immune to Chrome Back Button Intervention)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handlePopState = () => {
+      if (ignorePopCountRef.current > 0) {
+        ignorePopCountRef.current -= 1;
+        return;
+      }
+
+      historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
+
+      // Block accidental Back while rendering or running Instant AI
+      if (isExportingRef.current || isInstantProcessingRef.current) {
+        pushHistoryEntry();
+        return;
+      }
+
+      // If leave dialog was already open and user pressed hardware Back again, treat as leave
+      if (pendingLeaveConfirmRef.current) {
+        pendingLeaveConfirmRef.current = false;
+        setShowLeaveConfirm(false);
+        commitPopOneScreen();
+        return;
+      }
+
+      const currentStack = stackRef.current;
+      const top = currentStack[currentStack.length - 1] ?? "home";
+
+      // 1. Close open bottom tool panel without calling pushState in popstate
+      if (top === "editor" && activeToolRef.current !== null) {
+        activeToolRef.current = null;
+        setActiveTool(null);
+        return;
+      }
+
+      // 2. Guard leaving Editor (to Home), Instant Preview, or filled Instant Form
+      // Browser is already 1 step back; Batal restores entry inside a real user tap.
+      if (
+        (top === "editor" &&
+          currentStack.length === 2 &&
+          currentStack[0] === "home") ||
+        top === "instant-preview" ||
+        (top === "instant-form" && hasInstantDraftRef.current)
+      ) {
+        pendingLeaveConfirmRef.current = true;
+        setShowLeaveConfirm(true);
+        return;
+      }
+
+      // 3. Normal screen pop (no pushState inside popstate)
+      commitPopOneScreen();
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [commitPopOneScreen, pushHistoryEntry]);
+
+  const pushScreen = useCallback(
+    (nextScreen: AppScreen, alreadyPushedHistory = false) => {
+      const nextStack = [...stackRef.current, nextScreen];
+      stackRef.current = nextStack;
+      setScreenStack(nextStack);
+      activeToolRef.current = null;
+      setActiveTool(null);
+      if (!alreadyPushedHistory) {
+        pushHistoryEntry();
+      }
+    },
+    [pushHistoryEntry]
+  );
+
+  const handleSelectTool = useCallback(
+    (nextTool: EditorToolId | null) => {
+      const currentTool = activeToolRef.current;
+      if (nextTool === currentTool) return;
+
+      // Opening a panel from closed state pushes 1 real gesture-backed history entry
+      if (currentTool === null && nextTool !== null) {
+        pushHistoryEntry();
+        activeToolRef.current = nextTool;
+        setActiveTool(nextTool);
+        return;
+      }
+
+      // Closing an open panel via UI rewinds that 1 history entry so hardware Back stays synced
+      if (currentTool !== null && nextTool === null) {
+        if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+          window.history.back();
+        } else {
+          activeToolRef.current = null;
+          setActiveTool(null);
+        }
+        return;
+      }
+
+      // Switching directly between two open panels keeps history depth unchanged
+      activeToolRef.current = nextTool;
+      setActiveTool(nextTool);
+    },
+    [pushHistoryEntry]
+  );
 
   // Sync ref with state
   useEffect(() => {
@@ -454,16 +499,17 @@ export function RangkaiStudio() {
     setVideoError(null);
     setIsLoadingVideo(true);
 
-    // Push guard entry synchronously inside user gesture so Chrome never skips it
+    // Push history entry synchronously inside file-pick change event so Chrome never skips it
+    let pushedEntry = false;
     if (stackRef.current.length === 1) {
-      pushSentinel();
+      pushHistoryEntry();
+      pushedEntry = true;
     }
 
     const nextUrl = URL.createObjectURL(file);
     try {
       const meta = await readVideoMetadata(nextUrl);
       if (meta.duration <= 0) {
-        URL.revokeObjectURL(nextUrl);
         throw new Error("Video tidak memiliki durasi yang valid.");
       }
 
@@ -519,9 +565,13 @@ export function RangkaiStudio() {
       const nextStack: AppScreen[] = ["home", "editor"];
       stackRef.current = nextStack;
       setScreenStack(nextStack);
+      activeToolRef.current = null;
       setActiveTool(null);
     } catch (err) {
       URL.revokeObjectURL(nextUrl);
+      if (pushedEntry) {
+        rewindHistory(1);
+      }
       setVideoError(
         err instanceof Error
           ? err.message
@@ -536,6 +586,9 @@ export function RangkaiStudio() {
     if (!instantFile || isInstantProcessing) return;
     setInstantError(null);
     setIsInstantProcessing(true);
+
+    // Push history entry synchronously inside tap BEFORE await so Chrome never skips it
+    pushHistoryEntry();
 
     const nextUrl = URL.createObjectURL(instantFile);
     let urlTransferred = false;
@@ -649,11 +702,12 @@ export function RangkaiStudio() {
         })
         .catch(() => undefined);
 
-      pushScreen("instant-preview");
+      pushScreen("instant-preview", true);
     } catch (err) {
       if (!urlTransferred) {
         URL.revokeObjectURL(nextUrl);
       }
+      rewindHistory(1);
       setInstantError(
         err instanceof Error
           ? err.message
@@ -870,59 +924,68 @@ export function RangkaiStudio() {
     }
   };
 
+  const resetWorkspaceToHome = useCallback(
+    (shouldRewindHistory: boolean) => {
+      if (video?.objectUrl) URL.revokeObjectURL(video.objectUrl);
+      if (exportResult?.url) URL.revokeObjectURL(exportResult.url);
+      setVideo(null);
+      resetInstantForm();
+      setFrames([]);
+      setTrimThumbnails([]);
+      placementCacheRef.current = {};
+      framesCacheRef.current = {};
+      setQuote("");
+      setQuoteContext("");
+      setAiQuotes([]);
+      seenQuotesRef.current = new Set();
+      setQuoteError(null);
+      setStyle(DEFAULT_STYLE);
+      setAiPlacement(null);
+      setExportResult(null);
+      setExportError(null);
+      setProgress(null);
+      activeToolRef.current = null;
+      setActiveTool(null);
+      stackRef.current = ["home"];
+      setScreenStack(["home"]);
+      if (shouldRewindHistory && historyDepthRef.current > 0) {
+        rewindHistory(historyDepthRef.current);
+      }
+    },
+    [exportResult?.url, resetInstantForm, rewindHistory, video?.objectUrl]
+  );
+
   const handleStartOver = () => {
-    if (video?.objectUrl) URL.revokeObjectURL(video.objectUrl);
-    if (exportResult?.url) URL.revokeObjectURL(exportResult.url);
-    setVideo(null);
-    resetInstantForm();
-    setFrames([]);
-    setTrimThumbnails([]);
-    placementCacheRef.current = {};
-    framesCacheRef.current = {};
-    setQuote("");
-    setQuoteContext("");
-    setAiQuotes([]);
-    seenQuotesRef.current = new Set();
-    setQuoteError(null);
-    setStyle(DEFAULT_STYLE);
-    setAiPlacement(null);
-    setExportResult(null);
-    setExportError(null);
-    setProgress(null);
-    setActiveTool(null);
-    stackRef.current = ["home"];
-    setScreenStack(["home"]);
+    resetWorkspaceToHome(true);
   };
 
   const handleHeaderBack = () => {
     if (isExporting || isInstantProcessing) return;
-    if (screen === "editor") {
-      if (activeTool !== null) {
-        setActiveTool(null);
-        return;
-      }
-      if (screenStack.length === 2 && screenStack[0] === "home") {
-        setShowLeaveConfirm(true);
-        return;
-      }
-    }
-    if (
-      screen === "instant-preview" ||
-      (screen === "instant-form" && hasInstantDraftRef.current)
-    ) {
-      setShowLeaveConfirm(true);
+    if (typeof window !== "undefined" && historyDepthRef.current > 0) {
+      window.history.back();
       return;
     }
-    popScreen();
+    commitPopOneScreen();
+  };
+
+  const handleCancelLeave = () => {
+    setShowLeaveConfirm(false);
+    if (pendingLeaveConfirmRef.current) {
+      pendingLeaveConfirmRef.current = false;
+      // Restore the popped history entry synchronously inside the user's Batal tap
+      pushHistoryEntry();
+    }
   };
 
   const handleConfirmLeave = () => {
+    pendingLeaveConfirmRef.current = false;
     setShowLeaveConfirm(false);
     if (screen === "instant-preview" || screen === "instant-form") {
-      popScreen();
+      commitPopOneScreen();
       return;
     }
-    handleStartOver();
+    // Leaving Editor directly back to Home: browser is already at depth 0
+    resetWorkspaceToHome(false);
   };
 
   const isLockedViewport =
@@ -1055,7 +1118,14 @@ export function RangkaiStudio() {
         )}
       </main>
 
-      <AlertDialog open={showLeaveConfirm} onOpenChange={setShowLeaveConfirm}>
+      <AlertDialog
+        open={showLeaveConfirm}
+        onOpenChange={(open) => {
+          if (!open) {
+            handleCancelLeave();
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -1072,7 +1142,9 @@ export function RangkaiStudio() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogCancel onClick={handleCancelLeave}>
+              Batal
+            </AlertDialogCancel>
             <AlertDialogAction onClick={handleConfirmLeave}>
               Keluar
             </AlertDialogAction>
