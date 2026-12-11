@@ -19,6 +19,7 @@ import {
   Sparkles,
   Type,
   Wand2,
+  WifiOff,
   X,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -92,6 +93,7 @@ interface StyleAndQuoteStepProps {
   defaultModel: string;
   selectedModel: string;
   isLoadingModels: boolean;
+  isOffline: boolean;
   style: TextStyleState;
   aiPlacement: PlacementResult | null;
   activeTool: EditorToolId | null;
@@ -128,6 +130,7 @@ export function StyleAndQuoteStep({
   defaultModel,
   selectedModel,
   isLoadingModels,
+  isOffline,
   style,
   aiPlacement,
   activeTool,
@@ -145,7 +148,9 @@ export function StyleAndQuoteStep({
   onCycleAspectRatio,
   onToggleVideoFit,
 }: StyleAndQuoteStepProps) {
-  const [quoteMode, setQuoteMode] = useState<"ai" | "manual">("ai");
+  const [quoteMode, setQuoteMode] = useState<"ai" | "manual">(
+    isOffline ? "manual" : "ai"
+  );
   const [showColorWheel, setShowColorWheel] = useState(false);
   const [renderedTool, setRenderedTool] = useState<EditorToolId | null>(activeTool);
   const [isTrimming, setIsTrimming] = useState(false);
@@ -663,6 +668,18 @@ export function StyleAndQuoteStep({
 
                     {quoteMode === "ai" ? (
                       <div className="space-y-2.5">
+                        {isOffline && (
+                          <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs text-muted-foreground">
+                            <WifiOff
+                              className="size-3.5 shrink-0 text-primary"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Mode offline: fitur AI nonaktif, gunakan tab Tulis
+                              Sendiri.
+                            </span>
+                          </div>
+                        )}
                         {/* AI Prompt Composer Box (single-line auto-grow + model selector & send inside) */}
                         <div className="rounded-xl border border-input bg-background p-2.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
                           <AutoTextarea
@@ -670,11 +687,13 @@ export function StyleAndQuoteStep({
                             rows={1}
                             maxHeight={96}
                             value={quoteContext}
+                            disabled={isOffline || isGeneratingQuotes}
                             onChange={(e) => onChangeQuoteContext(e.target.value)}
                             onKeyDown={(e) => {
                               if (
                                 e.key === "Enter" &&
                                 !e.shiftKey &&
+                                !isOffline &&
                                 quoteContext.trim().length > 0 &&
                                 !isGeneratingQuotes
                               ) {
@@ -682,9 +701,13 @@ export function StyleAndQuoteStep({
                                 onGenerateQuotes();
                               }
                             }}
-                            placeholder="Ceritakan singkat isi videonya..."
+                            placeholder={
+                              isOffline
+                                ? "Fitur AI membutuhkan koneksi internet..."
+                                : "Ceritakan singkat isi videonya..."
+                            }
                             maxLength={200}
-                            className="w-full bg-transparent px-1 py-0.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+                            className="w-full bg-transparent px-1 py-0.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
                           />
 
                           <div className="mt-2 flex items-center justify-between gap-2 pt-1">
@@ -692,7 +715,11 @@ export function StyleAndQuoteStep({
                               id="ai-model-select"
                               aria-label="Pilih model AI"
                               value={selectedModel}
-                              disabled={isLoadingModels || isGeneratingQuotes}
+                              disabled={
+                                isOffline ||
+                                isLoadingModels ||
+                                isGeneratingQuotes
+                              }
                               onChange={(e) => onSelectModel(e.target.value)}
                               className="h-7 max-w-[190px] truncate rounded-md border border-border bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
                             >
@@ -709,6 +736,7 @@ export function StyleAndQuoteStep({
                               size="icon"
                               aria-label="Buat kata-kata AI"
                               disabled={
+                                isOffline ||
                                 isGeneratingQuotes ||
                                 quoteContext.trim().length === 0
                               }
@@ -947,57 +975,78 @@ export function StyleAndQuoteStep({
                   <div className="space-y-3">
                     {/* Distinct AI Auto-Positioning Card */}
                     <div className="space-y-2 rounded-lg border border-primary/35 bg-accent/60 p-2.5">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                        <Sparkles
-                          className="size-3.5 text-primary"
-                          aria-hidden="true"
-                        />
-                        <span>Atur Posisi dengan AI</span>
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+                        <span className="flex items-center gap-1.5">
+                          {isOffline ? (
+                            <WifiOff
+                              className="size-3.5 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Sparkles
+                              className="size-3.5 text-primary"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>Atur Posisi dengan AI</span>
+                        </span>
+                        {isOffline && (
+                          <span className="text-[10px] font-normal text-muted-foreground">
+                            Offline
+                          </span>
+                        )}
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {([0, 1, 2] as PlacementOptionIndex[]).map((idx) => {
-                          const opt = aiPlacement?.options[idx];
-                          const isMatch =
-                            opt !== undefined &&
-                            style.x === opt.x &&
-                            style.y === opt.y &&
-                            style.align === opt.align;
-                          const subLabel =
-                            opt?.label ??
-                            (idx === 0
-                              ? "Default"
-                              : idx === 1
-                                ? "Alternatif"
-                                : "Alternatif");
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => onSelectAiPosition(idx)}
-                              className={cn(
-                                "flex flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center transition-colors",
-                                isMatch
-                                  ? "border-primary bg-primary/10 text-primary"
-                                  : "border-border bg-background/90 text-foreground hover:bg-secondary"
-                              )}
-                            >
-                              <span className="text-xs font-medium leading-tight">
-                                Opsi {idx + 1}
-                              </span>
-                              <span
+                      {isOffline ? (
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                          Fitur AI nonaktif saat offline. Geser teks langsung di
+                          layar video atau atur perataan di bawah.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {([0, 1, 2] as PlacementOptionIndex[]).map((idx) => {
+                            const opt = aiPlacement?.options[idx];
+                            const isMatch =
+                              opt !== undefined &&
+                              style.x === opt.x &&
+                              style.y === opt.y &&
+                              style.align === opt.align;
+                            const subLabel =
+                              opt?.label ??
+                              (idx === 0
+                                ? "Default"
+                                : idx === 1
+                                  ? "Alternatif"
+                                  : "Alternatif");
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => onSelectAiPosition(idx)}
                                 className={cn(
-                                  "line-clamp-2 w-full break-words text-[10px] leading-[1.2]",
+                                  "flex flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center transition-colors",
                                   isMatch
-                                    ? "text-primary/80"
-                                    : "text-muted-foreground"
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border bg-background/90 text-foreground hover:bg-secondary"
                                 )}
                               >
-                                {subLabel}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                                <span className="text-xs font-medium leading-tight">
+                                  Opsi {idx + 1}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "line-clamp-2 w-full break-words text-[10px] leading-[1.2]",
+                                    isMatch
+                                      ? "text-primary/80"
+                                      : "text-muted-foreground"
+                                  )}
+                                >
+                                  {subLabel}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     {/* Manual Text Alignment */}

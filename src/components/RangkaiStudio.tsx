@@ -66,6 +66,7 @@ export function RangkaiStudio() {
   const screen: AppScreen = screenStack[screenStack.length - 1] ?? "home";
   const [activeTool, setActiveTool] = useState<EditorToolId | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
 
   // Instant AI form state
   const [instantFile, setInstantFile] = useState<File | null>(null);
@@ -313,8 +314,25 @@ export function RangkaiStudio() {
     selectedModelRef.current = selectedModel;
   }, [selectedModel]);
 
-  // Fetch dynamic Groq models list once on mount
+  // Track online/offline connectivity reactively for offline PWA mode
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncConnectivity = () => setIsOffline(!navigator.onLine);
+    syncConnectivity();
+    window.addEventListener("online", syncConnectivity);
+    window.addEventListener("offline", syncConnectivity);
+    return () => {
+      window.removeEventListener("online", syncConnectivity);
+      window.removeEventListener("offline", syncConnectivity);
+    };
+  }, []);
+
+  // Fetch dynamic Groq models list when online
+  useEffect(() => {
+    if (isOffline) {
+      setIsLoadingModels(false);
+      return;
+    }
     let active = true;
     const loadModels = async () => {
       try {
@@ -356,7 +374,7 @@ export function RangkaiStudio() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isOffline]);
 
   const handleSelectModel = (modelId: string) => {
     setSelectedModel(modelId);
@@ -464,6 +482,7 @@ export function RangkaiStudio() {
         setFrames(extracted);
 
         if (extracted.length === 0) return;
+        if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
         const res = await fetch("/api/ai/placement", {
           method: "POST",
@@ -584,6 +603,12 @@ export function RangkaiStudio() {
 
   const handleRunInstantAi = async () => {
     if (!instantFile || isInstantProcessing) return;
+    if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      setInstantError(
+        "Sedang offline. Fitur AI membutuhkan koneksi internet."
+      );
+      return;
+    }
     setInstantError(null);
     setIsInstantProcessing(true);
 
@@ -821,6 +846,10 @@ export function RangkaiStudio() {
 
   const handleGenerateQuotes = async (replaceCurrentQuote = false): Promise<boolean> => {
     if (!video) return false;
+    if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      setQuoteError("Sedang offline. Fitur AI membutuhkan koneksi internet.");
+      return false;
+    }
     setQuoteError(null);
     setIsGeneratingQuotes(true);
 
@@ -1022,6 +1051,7 @@ export function RangkaiStudio() {
         {screen === "home" && (
           <VideoUploadStep
             isLoadingVideo={isLoadingVideo}
+            isOffline={isOffline}
             videoError={videoError}
             onSelectFile={handleSelectFile}
             onOpenInstantFlow={() => {
@@ -1041,6 +1071,7 @@ export function RangkaiStudio() {
             selectedModel={selectedModel}
             isLoadingModels={isLoadingModels}
             isProcessing={isInstantProcessing}
+            isOffline={isOffline}
             error={instantError}
             onSelectFile={handleSelectInstantFile}
             onChangeContext={setInstantContext}
@@ -1060,6 +1091,7 @@ export function RangkaiStudio() {
             selectedModel={selectedModel}
             isLoadingModels={isLoadingModels}
             isGeneratingQuotes={isGeneratingQuotes}
+            isOffline={isOffline}
             quoteError={quoteError}
             style={style}
             onSelectQuote={handleChangeQuote}
@@ -1084,6 +1116,7 @@ export function RangkaiStudio() {
             defaultModel={defaultModel}
             selectedModel={selectedModel}
             isLoadingModels={isLoadingModels}
+            isOffline={isOffline}
             style={style}
             aiPlacement={aiPlacement}
             activeTool={activeTool}

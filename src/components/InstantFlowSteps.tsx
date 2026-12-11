@@ -11,6 +11,7 @@ import {
   Sparkles,
   Upload,
   Wand2,
+  WifiOff,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
@@ -30,6 +31,7 @@ interface InstantFormStepProps {
   selectedModel: string;
   isLoadingModels: boolean;
   isProcessing: boolean;
+  isOffline: boolean;
   error: string | null;
   onSelectFile: (file: File) => void;
   onChangeContext: (ctx: string) => void;
@@ -46,6 +48,7 @@ export function InstantFormStep({
   selectedModel,
   isLoadingModels,
   isProcessing,
+  isOffline,
   error,
   onSelectFile,
   onChangeContext,
@@ -61,7 +64,10 @@ export function InstantFormStep({
   };
 
   const canSubmit =
-    selectedFile !== null && context.trim().length > 0 && !isProcessing;
+    selectedFile !== null &&
+    context.trim().length > 0 &&
+    !isProcessing &&
+    !isOffline;
 
   return (
     <section
@@ -196,6 +202,19 @@ export function InstantFormStep({
           </div>
         </div>
 
+        {isOffline && (
+          <Alert>
+            <AlertTitle className="flex items-center gap-1.5">
+              <WifiOff className="size-3.5 text-primary" aria-hidden="true" />
+              <span>Sedang offline</span>
+            </AlertTitle>
+            <AlertDescription>
+              Fitur AI memerlukan koneksi internet. Kembali ke Home untuk edit
+              manual secara offline.
+            </AlertDescription>
+          </Alert>
+        )}
+
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Gagal memproses AI</AlertTitle>
@@ -255,6 +274,7 @@ interface InstantPreviewStepProps {
   selectedModel: string;
   isLoadingModels: boolean;
   isGeneratingQuotes: boolean;
+  isOffline: boolean;
   quoteError: string | null;
   style: TextStyleState;
   onSelectQuote: (quote: string) => void;
@@ -273,6 +293,7 @@ export function InstantPreviewStep({
   selectedModel,
   isLoadingModels,
   isGeneratingQuotes,
+  isOffline,
   quoteError,
   style,
   onSelectQuote,
@@ -407,18 +428,27 @@ export function InstantPreviewStep({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isGeneratingQuotes}
+                disabled={isGeneratingQuotes || isOffline}
                 onClick={() => void handleRegenerateAndShow()}
                 className="h-9 w-full shrink-0 text-xs"
               >
-                <RefreshCw
-                  className={cn(
-                    "size-3.5",
-                    isGeneratingQuotes && "animate-spin text-primary"
-                  )}
-                  aria-hidden="true"
-                />
-                <span>Buat Kata-kata Baru</span>
+                {isOffline ? (
+                  <>
+                    <WifiOff className="size-3.5" aria-hidden="true" />
+                    <span>Offline • AI nonaktif</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw
+                      className={cn(
+                        "size-3.5",
+                        isGeneratingQuotes && "animate-spin text-primary"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>Buat Kata-kata Baru</span>
+                  </>
+                )}
               </Button>
             </>
           ) : panelMode === "prompt" ? (
@@ -467,7 +497,9 @@ export function InstantPreviewStep({
                     size="icon"
                     aria-label="Buat quote baru dari prompt ini"
                     disabled={
-                      isGeneratingQuotes || quoteContext.trim().length === 0
+                      isOffline ||
+                      isGeneratingQuotes ||
+                      quoteContext.trim().length === 0
                     }
                     onClick={() => void handleRegenerateAndShow()}
                     className="h-8 w-8 shrink-0 rounded-lg"
@@ -483,11 +515,16 @@ export function InstantPreviewStep({
                   </Button>
                 </div>
               </div>
-              {quoteError && (
+              {isOffline ? (
+                <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                  <WifiOff className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                  <span>Mode offline: gunakan tab Tulis untuk edit manual.</span>
+                </p>
+              ) : quoteError ? (
                 <p className="truncate text-[11px] text-destructive">
                   {quoteError}
                 </p>
-              )}
+              ) : null}
             </div>
           ) : (
             <div className="flex h-full flex-col justify-center gap-1.5">
