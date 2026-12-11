@@ -112,6 +112,7 @@ export function RangkaiStudio() {
   const isInstantProcessingRef = useRef(false);
   const stackRef = useRef<AppScreen[]>(["home"]);
   const activeToolRef = useRef<EditorToolId | null>(null);
+  const hasInstantDraftRef = useRef(false);
   const hasManualPositionRef = useRef(false);
   const placementCacheRef = useRef<Partial<Record<AspectRatioId, PlacementResult>>>({});
   const framesCacheRef = useRef<Partial<Record<AspectRatioId, string[]>>>({});
@@ -131,6 +132,11 @@ export function RangkaiStudio() {
   useEffect(() => {
     activeToolRef.current = activeTool;
   }, [activeTool]);
+
+  useEffect(() => {
+    hasInstantDraftRef.current =
+      instantFile !== null || instantContext.trim().length > 0;
+  }, [instantFile, instantContext]);
 
   const pushSentinel = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -190,11 +196,13 @@ export function RangkaiStudio() {
         return;
       }
 
-      // 2. If leaving Editor directly back to Home, ask confirmation
+      // 2. Guard leaving Editor (to Home), Instant Preview, or filled Instant Form
       if (
-        top === "editor" &&
-        currentStack.length === 2 &&
-        currentStack[0] === "home"
+        (top === "editor" &&
+          currentStack.length === 2 &&
+          currentStack[0] === "home") ||
+        top === "instant-preview" ||
+        (top === "instant-form" && hasInstantDraftRef.current)
       ) {
         setShowLeaveConfirm(true);
         pushSentinel();
@@ -880,11 +888,22 @@ export function RangkaiStudio() {
         return;
       }
     }
+    if (
+      screen === "instant-preview" ||
+      (screen === "instant-form" && hasInstantDraftRef.current)
+    ) {
+      setShowLeaveConfirm(true);
+      return;
+    }
     popScreen();
   };
 
-  const handleConfirmLeaveEditor = () => {
+  const handleConfirmLeave = () => {
     setShowLeaveConfirm(false);
+    if (screen === "instant-preview" || screen === "instant-form") {
+      popScreen();
+      return;
+    }
     handleStartOver();
   };
 
@@ -1002,14 +1021,22 @@ export function RangkaiStudio() {
       <AlertDialog open={showLeaveConfirm} onOpenChange={setShowLeaveConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Keluar dari editor?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {screen === "instant-preview"
+                ? "Kembali ke formulir?"
+                : screen === "instant-form"
+                  ? "Keluar dari halaman ini?"
+                  : "Keluar dari editor?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Perubahan tidak akan tersimpan.
+              {screen === "instant-preview"
+                ? "Hasil preview AI saat ini tidak akan tersimpan."
+                : "Perubahan tidak akan tersimpan."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmLeaveEditor}>
+            <AlertDialogAction onClick={handleConfirmLeave}>
               Keluar
             </AlertDialogAction>
           </AlertDialogFooter>

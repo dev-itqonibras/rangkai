@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { Loader2, Sparkles, Upload } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -40,7 +40,7 @@ export function VideoUploadStep({
         className="hidden"
       />
 
-      <div className="flex min-h-[calc(100dvh-88px)] flex-col items-center justify-center gap-7 px-2 text-center">
+      <div className="flex min-h-[calc(100dvh-88px)] flex-col items-center justify-center gap-10 px-2 text-center">
         <div className="max-w-[290px] space-y-2.5">
           <h2 className="font-serif text-[26px] font-medium leading-snug tracking-tight text-foreground">
             Video quote estetik, selesai lebih cepat.
@@ -51,30 +51,32 @@ export function VideoUploadStep({
           </p>
         </div>
 
-        <div className="flex w-full max-w-[250px] flex-col items-stretch gap-2.5">
+        <div className="flex w-full max-w-[250px] flex-col items-center gap-4">
           <Button
             type="button"
             size="lg"
             disabled={isLoadingVideo}
             onClick={onOpenInstantFlow}
+            className="w-full"
           >
             <Sparkles aria-hidden="true" />
-            <span>Buat Otomatis AI</span>
+            <span>Pilih Video dengan AI</span>
           </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            disabled={isLoadingVideo}
-            onClick={() => manualInputRef.current?.click()}
-          >
-            <Upload aria-hidden="true" />
-            <span>Pilih Video</span>
-          </Button>
+          <p className="text-xs text-muted-foreground">
+            atau{" "}
+            <button
+              type="button"
+              disabled={isLoadingVideo}
+              onClick={() => manualInputRef.current?.click()}
+              className="rounded-sm px-1 py-2 font-medium text-foreground/90 underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              edit manual
+            </button>
+          </p>
 
           {videoError && (
-            <Alert variant="destructive" className="mt-2 text-left">
+            <Alert variant="destructive" className="mt-2 w-full text-left">
               <AlertTitle>Video tidak bisa dibuka</AlertTitle>
               <AlertDescription>
                 {videoError} Pilih file video MP4 atau MOV lain dari galeri.
